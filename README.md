@@ -14,6 +14,7 @@ Practise C. L. Hanon's *The Virtuoso-Pianist* in the browser: the score laid out
 - **Follow me:** play ahead of the tempo and the music keeps up with you.
 - Tempo slider marked with the book's tempo range (♩ = 60 to 108 for Part I), metronome, start from any measure.
 - Counts correct, wrong and missed notes.
+- Remembers your settings in this browser, including each exercise's tempo and starting measure.
 
 A MIDI keyboard needs a browser with Web MIDI, such as Chrome or Edge. Without one you can still listen, or click the on-screen keys.
 

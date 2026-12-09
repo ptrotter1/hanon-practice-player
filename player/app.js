@@ -595,11 +595,17 @@ async function loadExercise(ex) {
   state.score = score;
   state.events = score.events;
   ui.title.textContent = `${score.title}${score.composer ? " — " + score.composer : ""}`;
-  state.bpm = Math.round(score.tempo);
+  // This exercise's saved tempo and starting measure, else the score's own.
+  state.exerciseId = ex.id;
+  const saved = settings.exercises[ex.id] || {};
+  const tempo = Number(saved.tempo);
+  state.bpm = tempo >= Number(ui.tempo.min) && tempo <= Number(ui.tempo.max)
+    ? Math.round(tempo) : Math.round(score.tempo);
   ui.tempo.value = state.bpm;
   ui.tempoValue.textContent = state.bpm;
   ui.from.max = score.written.length;
-  ui.from.value = 1;
+  const from = Number(saved.from);
+  ui.from.value = Number.isInteger(from) && from >= 1 && from <= score.written.length ? from : 1;
   showAbout(ex);
 
   if (window.opensheetmusicdisplay) {
@@ -736,6 +742,39 @@ function showAbout(ex) {
   ui.tempoBook.textContent = ex.tempo ? `(book: ${ex.tempo[0]} to ${ex.tempo[1]})` : "";
 }
 
+// -------------------------------------------------------------- settings ----
+// Practice settings survive a reload. Tempo and starting measure are kept for
+// each exercise, since each one is worked up from 60 to 108 on its own.
+const SETTINGS_KEY = "hanon.settings";
+const TOGGLES = ["wait", "follow", "metronome", "soundMine"];
+
+function readSettings() {
+  let saved = null;
+  try { saved = JSON.parse(localStorage.getItem(SETTINGS_KEY)); } catch { /* unreadable: start fresh */ }
+  if (!saved || typeof saved !== "object") saved = {};
+  if (!saved.exercises || typeof saved.exercises !== "object") saved.exercises = {};
+  return saved;
+}
+const settings = readSettings();
+
+function saveSettings() {
+  settings.mode = ui.mode.value;
+  for (const k of TOGGLES) settings[k] = ui[k].checked;
+  settings.exercise = ui.exercise.value;
+  // state.exerciseId is the exercise on screen: when switching, this saves
+  // the old one's tempo before the new one loads.
+  if (state.exerciseId) {
+    settings.exercises[state.exerciseId] = { tempo: state.bpm, from: parseInt(ui.from.value, 10) || 1 };
+  }
+  try { localStorage.setItem(SETTINGS_KEY, JSON.stringify(settings)); } catch { /* storage full or blocked */ }
+}
+
+function restoreSettings() {
+  if ([...ui.mode.options].some((o) => o.value === settings.mode)) ui.mode.value = settings.mode;
+  for (const k of TOGGLES) if (typeof settings[k] === "boolean") ui[k].checked = settings[k];
+  state.wait = ui.wait.checked;
+}
+
 async function init() {
   setupSplitter();
   ui.about.open = localStorage.getItem(ABOUT_OPEN_KEY) === "1";
@@ -746,7 +785,8 @@ async function init() {
     ui.message.textContent = "Couldn't load the exercise list: " + err.message;
     return;
   }
-  const wanted = new URLSearchParams(location.search).get("ex");
+  restoreSettings();
+  const wanted = new URLSearchParams(location.search).get("ex") || settings.exercise;
   const ex = EXERCISES.find((e) => e.id === wanted) || EXERCISES[0];
   ui.exercise.value = ex.id;
   ui.exercise.onchange = () => {
@@ -775,6 +815,10 @@ async function init() {
   };
   ui.from.onchange = restart;
   ui.midi.onclick = connectMidi;
+  // Save after each control's own handler has run.
+  for (const el of [ui.exercise, ui.mode, ui.wait, ui.follow, ui.metronome, ui.soundMine, ui.tempo, ui.from]) {
+    el.addEventListener("change", saveSettings);
+  }
 
   document.addEventListener("keydown", (e) => {
     if (e.code === "Space" && !["INPUT", "SELECT", "BUTTON"].includes(e.target.tagName)) {
