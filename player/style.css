@@ -211,3 +211,32 @@ button.primary:hover { filter: brightness(1.08); }
   pointer-events: none;
 }
 .margin-note.above { text-align: right; }
+
+/* The exercise's heading and instructions, above the music as in the book. */
+#score-text {
+  padding: 14px 35px 0;       /* 35px: the score's own page margins */
+  color: #111;
+  font-family: "Times New Roman", Times, serif;
+  font-size: 15px;
+  line-height: 1.35;
+}
+#score-text[hidden] { display: none; }
+#score-text h3 { margin: 0 0 4px; text-align: center; font-size: 17px; }
+#score-text p { margin: 0; text-indent: 2em; text-align: justify; hyphens: auto; -webkit-hyphens: auto; }
+#score-text p.fingers { text-indent: 0; text-align: center; }
+
+/* Footnotes below the music, as at the foot of the book's page. */
+#score-notes {
+  margin: 4px 35px 18px;
+  padding-top: 8px;
+  border-top: 1px solid #000;
+  width: calc(100% - 70px);
+  color: #111;
+  font-family: "Times New Roman", Times, serif;
+  font-size: 13px;
+  line-height: 1.35;
+  /* a short rule, like a book's footnote separator */
+  border-image: linear-gradient(to right, #000 0 120px, transparent 120px) 1;
+}
+#score-notes[hidden] { display: none; }
+#score-notes p { margin: 0; text-indent: 2em; text-align: justify; hyphens: auto; -webkit-hyphens: auto; }

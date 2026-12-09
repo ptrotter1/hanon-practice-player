@@ -28,7 +28,7 @@ const ui = {
   stats: $("stats"), score: $("score"), scoreWrap: $("score-wrap"), canvas: $("roll"),
   message: $("message"), title: $("title"), splitter: $("splitter"),
   tempoMarks: $("tempo-marks"), tempoBook: $("tempo-book"),
-  about: $("about"), aboutSummary: $("about-summary"), aboutBody: $("about-body"),
+  scoreText: $("score-text"), scoreNotes: $("score-notes"), about: $("about"), aboutSummary: $("about-summary"), aboutBody: $("about-body"),
   notice: $("notice"), noticeConnect: $("notice-connect"), noticePlay: $("notice-play"),
   speedOn: $("speed-on"), speed: $("speed"), speedValue: $("speed-value"), speedNeedle: $("speed-needle"), speedVerdict: $("speed-verdict"),
 };
@@ -737,7 +737,9 @@ function scrollScoreToCursor() {
   const el = osmd.cursor.cursorElement;
   if (!el) return;
   const wrap = ui.scoreWrap;
-  const top = el.offsetTop;
+  // Measured from the top of the scrolling pane, which has the exercise's
+  // text above the score.
+  const top = el.getBoundingClientRect().top - wrap.getBoundingClientRect().top + wrap.scrollTop;
   const bottom = top + el.offsetHeight;
   if (top < wrap.scrollTop + 10 || bottom > wrap.scrollTop + wrap.clientHeight - 10) {
     wrap.scrollTo({ top: Math.max(0, top - 30), behavior: "smooth" });
@@ -970,17 +972,37 @@ function richText(tag, text, className) {
 
 // The book's words for this exercise, in the book's order: the part heading,
 // the exercise's own text, the advice for the whole part, then footnotes.
+// The book prints each exercise's heading and instructions above its music,
+// its footnotes at the foot of the page, and the advice and footnotes for the
+// whole part only with the part's first exercise. The score panel shows them
+// the same way; the About panel has the rest.
+function showScoreText(ex) {
+  const part = ex.part;
+  const first = part.exercises[0]?.id === ex.id;
+  const el = ui.scoreText;
+  el.replaceChildren(richText("h3", ex.label));
+  if (ex.fingers) el.append(richText("p", `Fingers trained: **${ex.fingers}**`, "fingers"));
+  for (const t of ex.text || []) el.append(richText("p", t));
+  if (first) for (const t of part.text || []) el.append(richText("p", t));
+  el.hidden = false;
+
+  const notes = [...(ex.notes || []), ...(first ? part.notes || [] : [])];
+  ui.scoreNotes.replaceChildren(...notes.map((t) => richText("p", t)));
+  ui.scoreNotes.hidden = notes.length === 0;
+}
+
 function showAbout(ex) {
   const part = ex.part;
+  const first = part.exercises[0]?.id === ex.id;
+  showScoreText(ex);
   const body = ui.aboutBody;
   body.replaceChildren();
   body.append(richText("h2", part.title));
   if (part.subtitle) body.append(richText("p", part.subtitle, "subtitle"));
-  body.append(richText("h3", ex.label));
-  if (ex.fingers) body.append(richText("p", `Fingers trained: **${ex.fingers}**`));
-  for (const t of ex.text || []) body.append(richText("p", t));
-  for (const t of part.text || []) body.append(richText("p", t));
-  const notes = [...(ex.notes || []), ...(part.notes || [])];
+  // Already above the music for the part's first exercise.
+  if (!first) for (const t of part.text || []) body.append(richText("p", t));
+  // The part's footnotes are below the music of its first exercise.
+  const notes = first ? [] : part.notes || [];
   if (notes.length) {
     const foot = document.createElement("div");
     foot.className = "notes";
