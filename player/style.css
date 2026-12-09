@@ -2,8 +2,8 @@
   color-scheme: dark;
   --bg: #121417;
   --panel: #1f2227;
-  --text: #e3e6eb;
-  --muted: #9aa1ad;
+  --text: #f1f3f6;        /* 14.4:1 on --panel */
+  --muted: #c3c8d1;       /* 9.5:1 on --panel: secondary text, still easy to read */
   --accent: #f5a623;
 }
 
@@ -40,7 +40,7 @@ header {
 #title { font-size: 15px; }
 
 label { display: inline-flex; align-items: center; gap: 6px; color: var(--muted); }
-label:has(input:disabled) { opacity: 0.5; }
+label:has(input:disabled) { opacity: 0.65; }   /* dimmed but readable (4.9:1) */
 
 select, input[type="number"], button {
   font: inherit;
@@ -102,3 +102,38 @@ button.primary:hover { filter: brightness(1.08); }
   display: block;
   touch-action: none;
 }
+
+/* The book's text for the current exercise, under the controls. */
+#about { margin-top: 4px; border-top: 1px solid #3a3f48; padding-top: 4px; }
+#about summary { cursor: pointer; color: var(--text); font-weight: 600; padding: 2px 0; }
+#about summary:hover { color: var(--accent); }
+#about-body {
+  max-height: 30vh;          /* never crowd out the score and keyboard */
+  overflow-y: auto;
+  padding: 2px 0 6px;
+  font-family: Georgia, "Times New Roman", serif;
+  font-size: 16px;
+  line-height: 1.55;
+  color: var(--text);
+}
+#about-body h2 { font-size: 18px; margin: 6px 0 0; }
+#about-body h3 { font-size: 16px; margin: 10px 0 2px; }
+#about-body p { margin: 4px 0; }
+#about-body .subtitle { font-style: italic; color: var(--muted); }
+#about-body .notes { margin-top: 10px; padding-top: 6px; border-top: 1px solid #3a3f48; font-size: 14px; color: var(--muted); }
+#tempo-book { color: var(--muted); font-size: 13px; }
+
+/* "No MIDI keyboard" warning, shown the first time Play is pressed without one. */
+#notice {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 12px;
+  margin-top: 6px;
+  padding: 8px 12px;
+  background: #3a2e12;
+  border: 1px solid var(--accent);
+  border-radius: 6px;
+  color: var(--text);
+}
+#notice[hidden] { display: none; }

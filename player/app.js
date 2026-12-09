@@ -3,9 +3,10 @@
 // "wait for me" practice mode.
 import { parseMusicXML } from "./musicxml.js";
 
-const EXERCISES = [
-  { id: "01", label: "No. 1", file: "scores/Hanon-01.musicxml" },
-];
+// The exercise list and the book's text for each part and exercise.
+const CATALOGUE_FILE = "scores/exercises.json";
+let EXERCISES = [];         // flattened from the catalogue, in book order
+const ABOUT_OPEN_KEY = "hanon.aboutOpen";
 
 const HAND_COLOR = { R: "#43b047", L: "#3d8bd9" };
 const HAND_NAME = { R: "right hand", L: "left hand" };
@@ -22,6 +23,9 @@ const ui = {
   soundMine: $("sound-mine"), from: $("from-measure"), midi: $("midi"), midiStatus: $("midi-status"),
   stats: $("stats"), score: $("score"), scoreWrap: $("score-wrap"), canvas: $("roll"),
   message: $("message"), title: $("title"), splitter: $("splitter"),
+  tempoMarks: $("tempo-marks"), tempoBook: $("tempo-book"),
+  about: $("about"), aboutSummary: $("about-summary"), aboutBody: $("about-body"),
+  notice: $("notice"), noticeConnect: $("notice-connect"), noticePlay: $("notice-play"),
 };
 
 const state = {
@@ -116,7 +120,26 @@ function nextUnhitUserEvent() {
   return u[state.userIdx] || null;
 }
 
+// The first time Play is pressed in a browser session with no MIDI keyboard
+// connected, say so instead of starting. Pressing Play
+// again (or "Play anyway") starts as usual.
+const WARNED_KEY = "hanon.warnedNoKeyboard";
+
+function requestPlay() {
+  if (keyboardCount === 0 && sessionStorage.getItem(WARNED_KEY) !== "1") {
+    sessionStorage.setItem(WARNED_KEY, "1");
+    ui.notice.hidden = false;
+    return;
+  }
+  play();
+}
+
+function togglePlay() {
+  state.playing ? pause() : requestPlay();
+}
+
 function play() {
+  ui.notice.hidden = true;
   ensureAudio();
   if (state.finished) seek(startBeat());
   state.playing = true;
@@ -306,6 +329,7 @@ function noteOff(midi) {
 // Each requestMIDIAccess() gives a separate set of inputs that all receive every
 // message, so the page asks only once; asking again would double every note.
 let midiAccess = null;
+let keyboardCount = 0;      // MIDI inputs connected right now
 
 async function connectMidi() {
   if (!navigator.requestMIDIAccess) {
@@ -320,8 +344,10 @@ async function connectMidi() {
       const names = [];
       for (const input of access.inputs.values()) {
         input.onmidimessage = onMidiMessage;
-        names.push(input.name);
+        if (input.state === "connected") names.push(input.name);
       }
+      keyboardCount = names.length;
+      if (keyboardCount) ui.notice.hidden = true;
       ui.midiStatus.textContent = names.length ? "MIDI: " + names.join(", ") : "No MIDI keyboard found.";
     };
     access.onstatechange = attach;
@@ -574,12 +600,14 @@ async function loadExercise(ex) {
   ui.tempoValue.textContent = state.bpm;
   ui.from.max = score.written.length;
   ui.from.value = 1;
+  showAbout(ex);
 
   if (window.opensheetmusicdisplay) {
     if (!osmd) {
       osmd = new opensheetmusicdisplay.OpenSheetMusicDisplay(ui.score, {
         autoResize: true, backend: "svg", drawTitle: false, drawComposer: false,
         drawPartNames: false, drawFingerings: true,
+        newSystemFromXML: true,  // obey the score's own line breaks
         cursorsOptions: [{ type: 0, color: "#f5a623", alpha: 0.45, follow: false }],
       });
       osmd.zoom = 0.7;
@@ -645,9 +673,79 @@ function setupSplitter() {
   });
 }
 
-function init() {
+async function loadCatalogue() {
+  const res = await fetch(CATALOGUE_FILE, { cache: "no-cache" });
+  if (!res.ok) throw new Error(`${CATALOGUE_FILE}: ${res.status} ${res.statusText}`);
+  const catalogue = await res.json();
+  for (const part of catalogue.parts) {
+    const group = document.createElement("optgroup");
+    group.label = part.title;
+    for (const ex of part.exercises) {
+      const entry = { ...ex, label: `No. ${ex.number}`, part };
+      EXERCISES.push(entry);
+      group.append(new Option(entry.label, entry.id));
+    }
+    ui.exercise.append(group);
+  }
+}
+
+// Text with **bold** spans (the book prints some numbers in bold), built as
+// DOM nodes so nothing in the text is ever treated as HTML.
+function richText(tag, text, className) {
+  const el = document.createElement(tag);
+  if (className) el.className = className;
+  text.split(/\*\*(.+?)\*\*/).forEach((piece, i) => {
+    if (!piece) return;
+    if (i % 2) {
+      const b = document.createElement("strong");
+      b.textContent = piece;
+      el.append(b);
+    } else {
+      el.append(piece);
+    }
+  });
+  return el;
+}
+
+// The book's words for this exercise, in the book's order: the part heading,
+// the exercise's own text, the advice for the whole part, then footnotes.
+function showAbout(ex) {
+  const part = ex.part;
+  const body = ui.aboutBody;
+  body.replaceChildren();
+  body.append(richText("h2", part.title));
+  if (part.subtitle) body.append(richText("p", part.subtitle, "subtitle"));
+  body.append(richText("h3", ex.label));
+  if (ex.fingers) body.append(richText("p", `Fingers trained: **${ex.fingers}**`));
+  for (const t of ex.text || []) body.append(richText("p", t));
+  for (const t of part.text || []) body.append(richText("p", t));
+  const notes = [...(ex.notes || []), ...(part.notes || [])];
+  if (notes.length) {
+    const foot = document.createElement("div");
+    foot.className = "notes";
+    for (const t of notes) foot.append(richText("p", t));
+    body.append(foot);
+  }
+  const tempo = ex.tempo ? ` · M.M. ♩ = ${ex.tempo[0]} to ${ex.tempo[1]}` : "";
+  ui.aboutSummary.textContent = `About ${ex.label} — ${part.title}${tempo}`;
+  ui.about.hidden = false;
+
+  // The book's double metronome mark: start at the first, work up to the second.
+  ui.tempoMarks.replaceChildren(...(ex.tempo || []).map((v) => new Option(String(v), String(v))));
+  ui.tempoBook.hidden = !ex.tempo;
+  ui.tempoBook.textContent = ex.tempo ? `(book: ${ex.tempo[0]} to ${ex.tempo[1]})` : "";
+}
+
+async function init() {
   setupSplitter();
-  for (const ex of EXERCISES) ui.exercise.add(new Option(ex.label, ex.id));
+  ui.about.open = localStorage.getItem(ABOUT_OPEN_KEY) === "1";
+  ui.about.addEventListener("toggle", () => localStorage.setItem(ABOUT_OPEN_KEY, ui.about.open ? "1" : "0"));
+  try {
+    await loadCatalogue();
+  } catch (err) {
+    ui.message.textContent = "Couldn't load the exercise list: " + err.message;
+    return;
+  }
   const wanted = new URLSearchParams(location.search).get("ex");
   const ex = EXERCISES.find((e) => e.id === wanted) || EXERCISES[0];
   ui.exercise.value = ex.id;
@@ -657,7 +755,9 @@ function init() {
     loadExercise(next);
   };
 
-  ui.play.onclick = () => (state.playing ? pause() : play());
+  ui.play.onclick = togglePlay;
+  ui.noticeConnect.onclick = connectMidi;
+  ui.noticePlay.onclick = play;
   ui.restart.onclick = restart;
   ui.mode.onchange = setHands;
   ui.wait.onchange = () => {
@@ -679,7 +779,7 @@ function init() {
   document.addEventListener("keydown", (e) => {
     if (e.code === "Space" && !["INPUT", "SELECT", "BUTTON"].includes(e.target.tagName)) {
       e.preventDefault();
-      state.playing ? pause() : play();
+      togglePlay();
     }
   });
 

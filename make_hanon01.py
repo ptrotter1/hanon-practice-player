@@ -21,6 +21,10 @@ TITLE = "Hanon No. 1"
 COMPOSER = "C. L. Hanon"
 BASENAME = "Hanon-01"
 BPM = 60                    # Hanon: begin at 60, work up to 108
+BPM_TARGET = 108
+# Printed above the final note, after the repeat (book p. 3).
+FINAL_NOTE_TEXT = ["As soon as Ex. 1 is mastered,", "go on to Ex. 2 without",
+                   "stopping on this note."]
 DIVISIONS = 4               # MusicXML divisions per quarter: a sixteenth = 1
 
 # ---- pitches --------------------------------------------------------------
@@ -123,9 +127,12 @@ def book_part_xml():
                        '<clef number="1"><sign>G</sign><line>2</line></clef>'
                        '<clef number="2"><sign>F</sign><line>4</line></clef>'
                        "</attributes>")
+            # The book's double metronome mark, "(M.M. quarter = 60 to 108.)".
+            # Playback starts at the lower tempo.
+            # Written as text: a <metronome> mark can't hold a range, and the
+            # score library drops everything after the first number.
             out.append('      <direction placement="above"><direction-type>'
-                       "<metronome><beat-unit>quarter</beat-unit>"
-                       f"<per-minute>{BPM}</per-minute></metronome>"
+                       f"<words>(M.M. \u2669 = {BPM} to {BPM_TARGET}.)</words>"
                        f'</direction-type><staff>1</staff><sound tempo="{BPM}"/></direction>')
             out.append('      <direction placement="above"><direction-type>'
                        "<dynamics><mf/></dynamics></direction-type>"
@@ -148,7 +155,13 @@ def book_part_xml():
         out.append("    </measure>")
 
     # Final measure, after the repeat: both hands' C as half notes on the bass staff.
+    # It starts a line of its own so the book's note can sit beside it: at the
+    # end of a full line there's no room, and the text gets moved elsewhere.
     out.append(f'    <measure number="{len(rh) + 1}">')
+    out.append('      <print new-system="yes"/>')
+    out.append('      <direction placement="above"><direction-type>'
+               f'<words font-size="8">{" ".join(FINAL_NOTE_TEXT)}</words>'
+               "</direction-type><staff>1</staff></direction>")
     out.append(f"      <note>{pitch_xml(RH_START)}<duration>{2 * DIVISIONS}</duration>"
                "<voice>1</voice><type>half</type><stem>up</stem><staff>2</staff></note>")
     out.append(back)

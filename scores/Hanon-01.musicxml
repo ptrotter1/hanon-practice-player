@@ -9,7 +9,7 @@
   <part id="P1">
     <measure number="1">
       <attributes><divisions>4</divisions><key><fifths>0</fifths></key><time><beats>2</beats><beat-type>4</beat-type></time><staves>2</staves><clef number="1"><sign>G</sign><line>2</line></clef><clef number="2"><sign>F</sign><line>4</line></clef></attributes>
-      <direction placement="above"><direction-type><metronome><beat-unit>quarter</beat-unit><per-minute>60</per-minute></metronome></direction-type><staff>1</staff><sound tempo="60"/></direction>
+      <direction placement="above"><direction-type><words>(M.M. ♩ = 60 to 108.)</words></direction-type><staff>1</staff><sound tempo="60"/></direction>
       <direction placement="above"><direction-type><dynamics><mf/></dynamics></direction-type><staff>2</staff><sound dynamics="88.89"/></direction>
       <direction placement="below"><direction-type><words font-style="italic">ascending</words></direction-type><staff>1</staff></direction>
       <note><pitch><step>C</step><octave>3</octave></pitch><duration>1</duration><voice>1</voice><type>16th</type><stem>up</stem><staff>2</staff><beam number="1">begin</beam><beam number="2">begin</beam><notations><technical><fingering placement="above">1</fingering></technical></notations></note>
@@ -566,6 +566,8 @@
       <barline location="right"><bar-style>light-heavy</bar-style><repeat direction="backward"/></barline>
     </measure>
     <measure number="30">
+      <print new-system="yes"/>
+      <direction placement="above"><direction-type><words font-size="8">As soon as Ex. 1 is mastered, go on to Ex. 2 without stopping on this note.</words></direction-type><staff>1</staff></direction>
       <note><pitch><step>C</step><octave>3</octave></pitch><duration>8</duration><voice>1</voice><type>half</type><stem>up</stem><staff>2</staff></note>
       <backup><duration>8</duration></backup>
       <note><pitch><step>C</step><octave>2</octave></pitch><duration>8</duration><voice>5</voice><type>half</type><stem>down</stem><staff>2</staff></note>

@@ -1,0 +1,30 @@
+{
+  "book": "The Virtuoso-Pianist",
+  "composer": "C. L. Hanon",
+  "parts": [
+    {
+      "id": "I",
+      "title": "Part I",
+      "subtitle": "Preparatory Exercises for the Acquirement of Agility, Independence, Strength and Perfect Evenness in the Fingers.",
+      "text": [
+        "For studying the **20** exercises in this First Part, begin with the metronome set at **60**, gradually increasing the speed up to **108**; this is the meaning of the double metronome-mark at the head of each exercise.",
+        "Lift the fingers high and with precision, playing each note very distinctly."
+      ],
+      "notes": [
+        "(1) For brevity, we shall henceforward indicate only by their figures those fingers which are to be specially trained in each exercise; e.g., **3-4** in No. 2; **2-3-4** in No. 3, etc.",
+        "Observe that, throughout the book, both hands are continually executing the same difficulties; in this way the left hand becomes as skilful as the right. Besides, the difficulties executed by the left hand in ascending, are exactly copied by the same fingers of the right hand in descending; this new style of exercise will cause the hands to acquire perfect equality."
+      ],
+      "exercises": [
+        {
+          "id": "01",
+          "number": 1,
+          "file": "scores/Hanon-01.musicxml",
+          "tempo": [60, 108],
+          "text": [
+            "Stretch between the fifth and fourth fingers of the left hand in ascending, and the fifth and fourth fingers of the right hand in descending."
+          ]
+        }
+      ]
+    }
+  ]
+}

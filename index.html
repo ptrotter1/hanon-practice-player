@@ -31,13 +31,24 @@
       </label>
       <label title="Stop and wait until you play the right notes"><input id="wait" type="checkbox" checked> Wait for me</label>
       <label title="Play ahead of the tempo and the music jumps forward to keep up with you (needs Wait for me)"><input id="follow" type="checkbox"> Follow me</label>
-      <label class="tempo">♩ = <input id="tempo" type="range" min="30" max="140" value="60"> <span id="tempo-value">60</span></label>
+      <label class="tempo">♩ = <input id="tempo" type="range" min="30" max="140" value="60" list="tempo-marks"> <span id="tempo-value">60</span>
+        <span id="tempo-book" hidden></span></label>
+      <datalist id="tempo-marks"></datalist>
       <label><input id="metronome" type="checkbox"> Metronome</label>
       <label title="Turn on if your keyboard makes no sound of its own"><input id="sound-mine" type="checkbox"> Sound for my keyboard</label>
       <button id="midi">Connect MIDI keyboard</button>
       <span id="midi-status"></span>
       <span id="stats"></span>
     </div>
+    <div id="notice" role="alert" hidden>
+      <span>No MIDI keyboard is connected. Connect one to play along, or click the on-screen keys.</span>
+      <button id="notice-connect" class="primary">Connect MIDI keyboard</button>
+      <button id="notice-play">Play anyway</button>
+    </div>
+    <details id="about" hidden>
+      <summary id="about-summary">About this exercise</summary>
+      <div id="about-body"></div>
+    </details>
   </header>
   <div id="score-wrap"><div id="score"></div></div>
   <div id="splitter" role="separator" aria-orientation="horizontal" aria-label="Resize the score"
