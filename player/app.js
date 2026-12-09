@@ -981,8 +981,12 @@ function showScoreText(ex) {
   const first = part.exercises[0]?.id === ex.id;
   const el = ui.scoreText;
   el.replaceChildren(richText("h3", ex.label));
-  if (ex.fingers) el.append(richText("p", `Fingers trained: **${ex.fingers}**`, "fingers"));
-  for (const t of ex.text || []) el.append(richText("p", t));
+  // The fingers the exercise trains, printed as the book does: "(3-4)" at the
+  // start of its text.
+  (ex.text || []).forEach((t, i) => {
+    el.append(richText("p", i === 0 && ex.fingers ? `(${ex.fingers}) ${t}` : t));
+  });
+  if (ex.fingers && !ex.text?.length) el.append(richText("p", `(${ex.fingers})`));
   if (first) for (const t of part.text || []) el.append(richText("p", t));
   el.hidden = false;
 

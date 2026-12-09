@@ -93,7 +93,6 @@ button.primary:hover { filter: brightness(1.08); }
 #score {
   position: relative;  /* the score cursor is positioned inside this */
   color: #222;
-  min-height: 100%;
 }
 
 #roll {
