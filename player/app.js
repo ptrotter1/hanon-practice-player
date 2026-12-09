@@ -499,7 +499,8 @@ function draw() {
       const size = Math.max(10, Math.min(w * 0.8, h * 0.85, 22));
       c.font = `bold ${size}px system-ui, sans-serif`;
       c.fillStyle = "#ffffff";
-      c.fillText(String(e.finger), x + w / 2, yTop + 1 + h - Math.min(h / 2, size * 0.7));
+      // Editorial fingering (not in the book) in parentheses, as in the score.
+      c.fillText(e.fingerEditorial ? `(${e.finger})` : String(e.finger), x + w / 2, yTop + 1 + h - Math.min(h / 2, size * 0.7));
     }
     c.globalAlpha = 1;
   }
@@ -832,6 +833,14 @@ function showAbout(ex) {
     foot.className = "notes";
     for (const t of notes) foot.append(richText("p", t));
     body.append(foot);
+  }
+  // Suggestions of ours, not the book's: set apart and labelled as such.
+  if (ex.editorial?.length) {
+    const ed = document.createElement("div");
+    ed.className = "editorial";
+    ed.append(richText("h4", "Editor's notes (not in the book)"));
+    for (const t of ex.editorial) ed.append(richText("p", t));
+    body.append(ed);
   }
   const tempo = ex.tempo ? ` · M.M. ♩ = ${ex.tempo[0]} to ${ex.tempo[1]}` : "";
   ui.aboutSummary.textContent = `About ${ex.label} — ${part.title}${tempo}`;

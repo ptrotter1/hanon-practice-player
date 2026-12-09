@@ -26,6 +26,11 @@ BPM_TARGET = 108
 FINAL_NOTE_TEXT = ["As soon as Ex. 1 is mastered,", "go on to Ex. 2 without",
                    "stopping on this note."]
 DIVISIONS = 4               # MusicXML divisions per quarter: a sixteenth = 1
+# Editorial fingering for the final note, which the book leaves unfingered.
+# Written in parentheses so it can't be mistaken for Hanon's; the reasons are
+# in scores/exercises.json. RH thumb and LH fifth finger: the move the book
+# fingers at the repeat (measure 29 into 1), and how No. 2 begins.
+EDITORIAL_FINAL_FINGERS = {"R": 1, "L": 5}
 
 # ---- pitches --------------------------------------------------------------
 STEP_NAMES = "CDEFGAB"
@@ -162,11 +167,17 @@ def book_part_xml():
     out.append('      <direction placement="above"><direction-type>'
                f'<words font-size="8">{" ".join(FINAL_NOTE_TEXT)}</words>'
                "</direction-type><staff>1</staff></direction>")
+    def editorial(hand, place):
+        return ("<notations><technical>"
+                f'<fingering placement="{place}">({EDITORIAL_FINAL_FINGERS[hand]})</fingering>'
+                "</technical></notations>")
     out.append(f"      <note>{pitch_xml(RH_START)}<duration>{2 * DIVISIONS}</duration>"
-               "<voice>1</voice><type>half</type><stem>up</stem><staff>2</staff></note>")
+               "<voice>1</voice><type>half</type><stem>up</stem><staff>2</staff>"
+               f"{editorial('R', 'above')}</note>")
     out.append(back)
     out.append(f"      <note>{pitch_xml(LH_START)}<duration>{2 * DIVISIONS}</duration>"
-               "<voice>5</voice><type>half</type><stem>down</stem><staff>2</staff></note>")
+               "<voice>5</voice><type>half</type><stem>down</stem><staff>2</staff>"
+               f"{editorial('L', 'below')}</note>")
     out.append('      <barline location="right"><bar-style>light-heavy</bar-style></barline>')
     out.append("    </measure>")
     out.append("  </part>")

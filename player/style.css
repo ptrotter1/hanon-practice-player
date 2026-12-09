@@ -196,3 +196,5 @@ button.primary:hover { filter: brightness(1.08); }
 #speed[data-verdict="on"] #speed-verdict { color: #1b6e27; }
 #speed[data-verdict="fast"] #speed-verdict { color: #9a4f00; }
 #speed[data-verdict="slow"] #speed-verdict { color: #1f5ea8; }
+#about-body .editorial { margin-top: 10px; padding: 6px 10px; border-left: 3px solid var(--accent); background: rgba(245, 166, 35, 0.08); font-family: system-ui, -apple-system, "Segoe UI", sans-serif; font-size: 14px; }
+#about-body .editorial h4 { margin: 0 0 2px; font-size: 13px; color: var(--accent); }

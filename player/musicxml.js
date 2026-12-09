@@ -107,14 +107,20 @@ export function parseMusicXML(text) {
               + STEP_SEMITONES[childText(pitch, "step")]
               + Math.round(parseFloat(childText(pitch, "alter") || "0"));
             const ties = [...el.children].filter((c) => c.tagName === "tie").map((t) => t.getAttribute("type"));
+            // A finger number in parentheses, "(1)", is an editorial suggestion
+            // rather than the composer's: keep the number and note that.
             const fingerEl = el.querySelector("notations technical fingering");
-            const finger = fingerEl ? parseInt(fingerEl.textContent, 10) : null;
+            const fingerText = fingerEl ? fingerEl.textContent.trim() : "";
+            const fingerMatch = /^(\()?\s*(\d)\s*(\))?$/.exec(fingerText);
+            const finger = fingerMatch ? parseInt(fingerMatch[2], 10) : null;
+            const fingerEditorial = Boolean(fingerMatch && fingerMatch[1] && fingerMatch[3]);
             const staff = parseInt(childText(el, "staff") || "1", 10);
             const voice = childText(el, "voice") || "1";
             partNotes.push({
               part: partIndex, voice, staff,
               midi, wm, onset, dur,
               finger: Number.isInteger(finger) && finger >= 1 && finger <= 5 ? finger : null,
+              fingerEditorial,
               tieStart: ties.includes("start"), tieStop: ties.includes("stop"),
             });
             break;
@@ -187,7 +193,8 @@ export function parseMusicXML(text) {
         open.dur = t + n.onset + n.dur - open.start;
         ev = open;
       } else {
-        ev = { hand: n.hand, midi: n.midi, start: t + n.onset, dur: n.dur, finger: n.finger, wm, played: p };
+        ev = { hand: n.hand, midi: n.midi, start: t + n.onset, dur: n.dur, finger: n.finger,
+               fingerEditorial: n.fingerEditorial, wm, played: p };
         events.push(ev);
       }
       if (n.tieStart) openTies.set(key, ev); else openTies.delete(key);
