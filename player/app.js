@@ -1,0 +1,715 @@
+// Hanon practice player: score (OpenSheetMusicDisplay) on top, falling notes
+// with finger numbers, an on-screen keyboard, MIDI keyboard input, and a
+// "wait for me" practice mode.
+import { parseMusicXML } from "./musicxml.js";
+
+const EXERCISES = [
+  { id: "01", label: "No. 1", file: "scores/Hanon-01.musicxml" },
+];
+
+const HAND_COLOR = { R: "#43b047", L: "#3d8bd9" };
+const HAND_NAME = { R: "right hand", L: "left hand" };
+const WRONG_COLOR = "#e5484d";
+const LEAD_IN = 2;          // beats before the first note
+const VISIBLE_BEATS = 3;    // beats of falling notes on screen
+const EARLY = 0.35;         // beats: how early a key press still counts for a note
+const LATE = 0.35;          // beats: how late, when not waiting
+
+const $ = (id) => document.getElementById(id);
+const ui = {
+  exercise: $("exercise"), play: $("play"), restart: $("restart"), mode: $("mode"),
+  wait: $("wait"), follow: $("follow"), tempo: $("tempo"), tempoValue: $("tempo-value"), metronome: $("metronome"),
+  soundMine: $("sound-mine"), from: $("from-measure"), midi: $("midi"), midiStatus: $("midi-status"),
+  stats: $("stats"), score: $("score"), scoreWrap: $("score-wrap"), canvas: $("roll"),
+  message: $("message"), title: $("title"), splitter: $("splitter"),
+};
+
+const state = {
+  score: null, events: [], userEvents: [], autoEvents: [],
+  hands: new Set(), wait: true, bpm: 60,
+  playing: false, time: -LEAD_IN, anchor: null, waiting: false, finished: false,
+  userIdx: 0, schedIdx: 0, nextClick: 0, stopIdx: -1,
+  pressed: new Map(),          // midi -> { ok, hand }
+  stats: { hit: 0, wrong: 0, missed: 0 },
+};
+
+// ---------------------------------------------------------------- audio ----
+let audio = null;
+function ensureAudio() {
+  if (audio) { if (audio.ctx.state === "suspended") audio.ctx.resume(); return audio; }
+  const ctx = new AudioContext();
+  const comp = ctx.createDynamicsCompressor();
+  const master = ctx.createGain();
+  master.gain.value = 0.8;
+  master.connect(comp).connect(ctx.destination);
+  audio = { ctx, master };
+  return audio;
+}
+
+const freq = (midi) => 440 * Math.pow(2, (midi - 69) / 12);
+
+// A simple piano-like tone: two partials, a fast attack and a decay.
+function startVoice(midi, when, velocity = 0.7) {
+  const { ctx, master } = ensureAudio();
+  const gain = ctx.createGain();
+  const filter = ctx.createBiquadFilter();
+  filter.type = "lowpass";
+  filter.frequency.value = Math.min(6000, freq(midi) * 6);
+  const o1 = ctx.createOscillator(); o1.type = "triangle"; o1.frequency.value = freq(midi);
+  const o2 = ctx.createOscillator(); o2.type = "sine"; o2.frequency.value = freq(midi) * 2;
+  const g2 = ctx.createGain(); g2.gain.value = 0.25;
+  o1.connect(gain); o2.connect(g2).connect(gain);
+  gain.connect(filter).connect(master);
+  const peak = 0.28 * velocity;
+  gain.gain.setValueAtTime(0, when);
+  gain.gain.linearRampToValueAtTime(peak, when + 0.006);
+  gain.gain.setTargetAtTime(peak * 0.3, when + 0.006, 0.35);
+  o1.start(when); o2.start(when);
+  return {
+    stop(at) {
+      const t = Math.max(at ?? ctx.currentTime, when + 0.02);
+      gain.gain.cancelScheduledValues(t);
+      gain.gain.setTargetAtTime(0, t, 0.06);
+      o1.stop(t + 0.4); o2.stop(t + 0.4);
+    },
+  };
+}
+
+function playNote(midi, when, seconds) {
+  startVoice(midi, when, 0.6).stop(when + seconds);
+}
+
+function click(when, accent) {
+  const { ctx, master } = ensureAudio();
+  const o = ctx.createOscillator();
+  const g = ctx.createGain();
+  o.frequency.value = accent ? 1600 : 1100;
+  g.gain.setValueAtTime(0.0001, when);
+  g.gain.exponentialRampToValueAtTime(accent ? 0.5 : 0.3, when + 0.002);
+  g.gain.exponentialRampToValueAtTime(0.0001, when + 0.06);
+  o.connect(g).connect(master);
+  o.start(when); o.stop(when + 0.08);
+}
+
+// ------------------------------------------------------------ transport ----
+const beatsPerSecond = () => state.bpm / 60;
+
+function currentTime() {
+  if (!state.playing || state.waiting || !state.anchor) return state.time;
+  return state.anchor.beat + (audio.ctx.currentTime - state.anchor.ctx) * beatsPerSecond();
+}
+
+function reanchor() {
+  if (audio) state.anchor = { ctx: audio.ctx.currentTime, beat: state.time };
+}
+
+// "Follow me" only works together with "Wait for me", and only when you play.
+const following = () => state.wait && ui.follow.checked && state.hands.size > 0;
+
+function updateFollowControl() {
+  ui.follow.disabled = !state.wait || state.hands.size === 0;
+}
+
+function nextUnhitUserEvent() {
+  const u = state.userEvents;
+  while (state.userIdx < u.length && (u[state.userIdx].hit || u[state.userIdx].missed)) state.userIdx++;
+  return u[state.userIdx] || null;
+}
+
+function play() {
+  ensureAudio();
+  if (state.finished) seek(startBeat());
+  state.playing = true;
+  state.waiting = false;
+  reanchor();
+  ui.play.textContent = "Pause";
+  ui.message.textContent = "";
+}
+
+function pause() {
+  state.time = currentTime();
+  state.playing = false;
+  state.waiting = false;
+  ui.play.textContent = "Play";
+}
+
+function startBeat() {
+  const n = String(ui.from.value || "1");
+  const m = state.score.played.find((p) => p.number === n) || state.score.played[0];
+  return m.start - LEAD_IN;
+}
+
+function seek(beat) {
+  state.time = beat;
+  state.finished = false;
+  state.waiting = false;
+  const noteStart = beat + LEAD_IN;   // notes before this are skipped
+  for (const e of state.events) {
+    e.missed = false;
+    e.hit = e.start < noteStart && state.hands.has(e.hand);
+    e.skipped = e.hit;
+  }
+  state.userIdx = 0;
+  state.schedIdx = state.autoEvents.findIndex((e) => e.start >= noteStart);
+  if (state.schedIdx < 0) state.schedIdx = state.autoEvents.length;
+  state.nextClick = Math.ceil(beat);
+  state.stats = { hit: 0, wrong: 0, missed: 0 };
+  state.stopIdx = -1;
+  state.pressed.clear();
+  keysDown.clear();
+  if (state.playing) reanchor();
+  updateStats();
+}
+
+function restart() {
+  seek(startBeat());
+  if (!state.playing) draw();
+}
+
+function setHands() {
+  const v = ui.mode.value;
+  state.hands = new Set(v === "watch" ? [] : v === "both" ? ["R", "L"] : [v]);
+  state.userEvents = state.events.filter((e) => state.hands.has(e.hand));
+  state.autoEvents = state.events.filter((e) => !state.hands.has(e.hand));
+  ui.wait.disabled = state.hands.size === 0;
+  updateFollowControl();
+  seek(startBeat());
+}
+
+// Schedule the computer's notes and the metronome a little ahead of time.
+function schedule(t) {
+  const bps = beatsPerSecond();
+  let horizon = t + 0.15 * bps;
+  if (state.wait && state.hands.size) {
+    const next = nextUnhitUserEvent();
+    if (next) horizon = Math.min(horizon, next.start - 1e-6);
+  }
+  const now = audio.ctx.currentTime;
+  const ae = state.autoEvents;
+  while (state.schedIdx < ae.length && ae[state.schedIdx].start < horizon) {
+    const e = ae[state.schedIdx++];
+    if (e.start >= t - 0.05) {
+      playNote(e.midi, now + Math.max(0, (e.start - t) / bps), e.dur / bps);
+    }
+  }
+  if (ui.metronome.checked) {
+    while (state.nextClick < horizon) {
+      const b = state.nextClick++;
+      if (b >= t - 0.05) click(now + Math.max(0, (b - t) / bps), isMeasureStart(b));
+    }
+  } else {
+    state.nextClick = Math.max(state.nextClick, Math.ceil(horizon));
+  }
+}
+
+function isMeasureStart(beat) {
+  if (beat < 0) return beat === -LEAD_IN;
+  return state.score.played.some((p) => Math.abs(p.start - beat) < 1e-6);
+}
+
+function tick() {
+  if (state.playing) {
+    let t = currentTime();
+    if (state.wait && state.hands.size) {
+      const next = nextUnhitUserEvent();
+      if (next && t >= next.start) {
+        t = next.start;
+        if (!state.waiting) { state.waiting = true; state.time = t; }
+      }
+    } else if (state.hands.size) {
+      // Playing along at tempo: notes not played in time are missed.
+      for (const e of state.userEvents) {
+        if (e.start > t - LATE) break;
+        if (!e.hit && !e.missed) { e.missed = true; state.stats.missed++; updateStats(); }
+      }
+    }
+    if (!state.waiting) state.time = t;
+    schedule(state.time);
+    if (state.time > state.score.totalBeats + 0.5) finish();
+  }
+  syncCursor();
+  draw();
+  requestAnimationFrame(tick);
+}
+
+function finish() {
+  pause();
+  state.finished = true;
+  if (state.hands.size) {
+    const total = state.userEvents.filter((e) => !e.skipped).length;
+    ui.message.textContent = `Done: ${state.stats.hit} of ${total} notes, ${state.stats.wrong} wrong`
+      + (state.wait ? "." : `, ${state.stats.missed} missed.`);
+  }
+}
+
+// ---------------------------------------------------------------- input ----
+const voices = new Map();
+const keysDown = new Set();
+
+function noteOn(midi, velocity = 0.7, fromScreen = false) {
+  // A key can't be struck again before it's released, so a second note-on for
+  // a held key is the same press delivered twice (e.g. over two MIDI ports).
+  if (keysDown.has(midi)) return;
+  keysDown.add(midi);
+  ensureAudio();
+  if (fromScreen || ui.soundMine.checked) {
+    voices.get(midi)?.stop();
+    voices.set(midi, startVoice(midi, audio.ctx.currentTime, velocity));
+  }
+  if (!state.playing || !state.hands.size) {
+    state.pressed.set(midi, { ok: true, hand: null });
+    return;
+  }
+  const t = currentTime();
+  const follow = following();
+  // Normally a note may be played a little ahead of the music. Following, it
+  // may be any distance ahead as long as it's (about) the next note to play:
+  // the window starts from the first note not played yet, not from the music.
+  const first = follow ? nextUnhitUserEvent() : null;
+  const limit = (first ? Math.max(first.start, t) : t) + EARLY;
+  const late = state.wait ? Infinity : LATE;
+  let match = null;
+  for (let i = state.userIdx; i < state.userEvents.length; i++) {
+    const e = state.userEvents[i];
+    if (e.start > limit) break;
+    if (!e.hit && !e.missed && e.midi === midi && e.start >= t - late) { match = e; break; }
+  }
+  if (match) {
+    match.hit = true;
+    state.stats.hit++;
+    state.pressed.set(midi, { ok: true, hand: match.hand });
+    const next = nextUnhitUserEvent();
+    if (follow) {
+      // Jump the music forward to the note just played, but never past a
+      // note that's still waiting to be played.
+      const to = Math.min(match.start, next ? next.start : Infinity);
+      if (to > t) { state.time = to; reanchor(); }
+    }
+    if (state.waiting && (!next || next.start > state.time + 1e-6)) {
+      state.waiting = false;
+      reanchor();
+    }
+  } else {
+    state.stats.wrong++;
+    state.pressed.set(midi, { ok: false, hand: null });
+  }
+  updateStats();
+}
+
+function noteOff(midi) {
+  keysDown.delete(midi);
+  voices.get(midi)?.stop();
+  voices.delete(midi);
+  state.pressed.delete(midi);
+}
+
+// Each requestMIDIAccess() gives a separate set of inputs that all receive every
+// message, so the page asks only once; asking again would double every note.
+let midiAccess = null;
+
+async function connectMidi() {
+  if (!navigator.requestMIDIAccess) {
+    ui.midiStatus.textContent = "This browser has no Web MIDI. Try Chrome or Edge.";
+    return;
+  }
+  ui.midi.disabled = true;
+  try {
+    midiAccess ??= navigator.requestMIDIAccess();
+    const access = await midiAccess;
+    const attach = () => {
+      const names = [];
+      for (const input of access.inputs.values()) {
+        input.onmidimessage = onMidiMessage;
+        names.push(input.name);
+      }
+      ui.midiStatus.textContent = names.length ? "MIDI: " + names.join(", ") : "No MIDI keyboard found.";
+    };
+    access.onstatechange = attach;
+    attach();
+    ui.midi.textContent = "MIDI connected";
+  } catch (e) {
+    midiAccess = null;
+    ui.midi.disabled = false;
+    ui.midiStatus.textContent = "MIDI access was refused.";
+  }
+}
+
+function onMidiMessage({ data }) {
+  const [status, note, vel] = data;
+  const cmd = status & 0xf0;
+  if (cmd === 0x90 && vel > 0) noteOn(note, vel / 127);
+  else if (cmd === 0x80 || (cmd === 0x90 && vel === 0)) noteOff(note);
+}
+
+// ------------------------------------------------------- keyboard layout ----
+const BLACK = new Set([1, 3, 6, 8, 10]);
+let layout = null;
+
+function computeLayout(width, height) {
+  let lo = Math.min(...state.events.map((e) => e.midi));
+  let hi = Math.max(...state.events.map((e) => e.midi));
+  lo -= lo % 12;                       // down to a C
+  hi += 11 - (hi % 12);                // up to a B
+  while (hi - lo < 47) { lo = Math.max(21, lo - 12); if (hi - lo < 47) hi += 12; }
+  const whites = [];
+  for (let m = lo; m <= hi; m++) if (!BLACK.has(m % 12)) whites.push(m);
+  const ww = width / whites.length;
+  const kbH = Math.max(70, Math.min(150, ww * 5));
+  const keys = new Map();
+  whites.forEach((m, i) => keys.set(m, { x: i * ww, w: ww, black: false }));
+  for (let m = lo; m <= hi; m++) {
+    if (!BLACK.has(m % 12)) continue;
+    const left = keys.get(m - 1);
+    const bw = ww * 0.6;
+    keys.set(m, { x: left.x + ww - bw / 2, w: bw, black: true });
+  }
+  return { lo, hi, keys, ww, kbH, fallH: height - kbH, width, height };
+}
+
+function keyAt(x, y) {
+  if (!layout || y < layout.fallH) return null;
+  const blackH = layout.kbH * 0.62;
+  for (const [m, k] of layout.keys) {
+    if (k.black && y < layout.fallH + blackH && x >= k.x && x < k.x + k.w) return m;
+  }
+  for (const [m, k] of layout.keys) if (!k.black && x >= k.x && x < k.x + k.w) return m;
+  return null;
+}
+
+// -------------------------------------------------------------- drawing ----
+const ctx2d = ui.canvas.getContext("2d");
+
+function resize() {
+  const r = ui.canvas.getBoundingClientRect();
+  const dpr = window.devicePixelRatio || 1;
+  ui.canvas.width = Math.round(r.width * dpr);
+  ui.canvas.height = Math.round(r.height * dpr);
+  ctx2d.setTransform(dpr, 0, 0, dpr, 0, 0);
+  if (state.events.length) layout = computeLayout(r.width, r.height);
+}
+
+function roundRect(c, x, y, w, h, r) {
+  r = Math.min(r, w / 2, h / 2);
+  c.beginPath();
+  c.moveTo(x + r, y);
+  c.arcTo(x + w, y, x + w, y + h, r);
+  c.arcTo(x + w, y + h, x, y + h, r);
+  c.arcTo(x, y + h, x, y, r);
+  c.arcTo(x, y, x + w, y, r);
+  c.closePath();
+}
+
+function draw() {
+  if (!layout) return;
+  const c = ctx2d;
+  const { width, fallH, kbH, keys } = layout;
+  const t = state.time;
+  const ppb = fallH / VISIBLE_BEATS;
+  c.clearRect(0, 0, width, layout.height);
+
+  // Background lanes for black keys.
+  c.fillStyle = "#1b1d21";
+  c.fillRect(0, 0, width, fallH);
+  c.fillStyle = "#16181b";
+  for (const [, k] of keys) if (k.black) c.fillRect(k.x, 0, k.w, fallH);
+  // C lines
+  c.strokeStyle = "#2a2d33";
+  c.lineWidth = 1;
+  for (const [m, k] of keys) {
+    if (m % 12 === 0) { c.beginPath(); c.moveTo(k.x + 0.5, 0); c.lineTo(k.x + 0.5, fallH); c.stroke(); }
+  }
+
+  // Measure lines and numbers.
+  c.font = "12px system-ui, sans-serif";
+  c.textBaseline = "bottom";
+  for (const p of state.score.played) {
+    const y = fallH - (p.start - t) * ppb;
+    if (y < -20 || y > fallH + 1) continue;
+    c.strokeStyle = "#3a3e46";
+    c.beginPath(); c.moveTo(0, y + 0.5); c.lineTo(width, y + 0.5); c.stroke();
+    c.fillStyle = "#8a909c";
+    c.fillText(p.number + (p.pass > 1 ? " (repeat)" : ""), 6, y - 3);
+  }
+
+  // Falling notes.
+  c.textAlign = "center";
+  c.textBaseline = "middle";
+  const user = state.hands;
+  for (const e of state.events) {
+    if (e.start > t + VISIBLE_BEATS + 0.1) break;
+    if (e.start + e.dur < t - 0.5) continue;
+    const k = keys.get(e.midi);
+    if (!k) continue;
+    const yBottom = fallH - (e.start - t) * ppb;
+    const yTop = fallH - (e.start + e.dur - t) * ppb;
+    const h = Math.max(4, yBottom - yTop - 2);
+    const x = k.x + (k.black ? 0 : 1.5);
+    const w = k.w - (k.black ? 0 : 3);
+    const mine = user.has(e.hand);
+    c.globalAlpha = user.size && !mine ? 0.45 : 1;
+    if (e.missed) c.globalAlpha = 0.3;
+    c.fillStyle = HAND_COLOR[e.hand];
+    roundRect(c, x, yTop + 1, w, h, 4);
+    c.fill();
+    if (mine && e.hit && !e.skipped) {
+      c.strokeStyle = "#ffffff";
+      c.lineWidth = 2;
+      c.stroke();
+    }
+    if (e.finger) {
+      const size = Math.max(10, Math.min(w * 0.8, h * 0.85, 22));
+      c.font = `bold ${size}px system-ui, sans-serif`;
+      c.fillStyle = "#ffffff";
+      c.fillText(String(e.finger), x + w / 2, yTop + 1 + h - Math.min(h / 2, size * 0.7));
+    }
+    c.globalAlpha = 1;
+  }
+
+  // Keyboard.
+  const y0 = fallH;
+  const lit = new Map(); // midi -> color
+  for (const e of state.autoEvents) {
+    // While waiting, the computer's notes at the waiting point haven't sounded yet.
+    if (e.start > t || (state.waiting && e.start >= t - 1e-6)) break;
+    if (e.start + e.dur > t && state.playing) lit.set(e.midi, HAND_COLOR[e.hand]);
+  }
+  for (const [m, p] of state.pressed) {
+    lit.set(m, p.ok ? (p.hand ? HAND_COLOR[p.hand] : "#9aa4b2") : WRONG_COLOR);
+  }
+  c.fillStyle = "#c33";
+  c.fillRect(0, y0, width, 3);
+  for (const [m, k] of keys) {
+    if (k.black) continue;
+    c.fillStyle = lit.get(m) || "#f4f1ea";
+    c.fillRect(k.x + 0.5, y0 + 3, k.w - 1, kbH - 4);
+    if (m % 12 === 0) {
+      c.fillStyle = "#7d7a73";
+      c.font = `${Math.max(9, Math.min(13, k.w * 0.45))}px system-ui, sans-serif`;
+      c.textBaseline = "bottom";
+      c.fillText("C" + (m / 12 - 1), k.x + k.w / 2, y0 + kbH - 4);
+    }
+  }
+  for (const [m, k] of keys) {
+    if (!k.black) continue;
+    c.fillStyle = lit.get(m) || "#1e1e1e";
+    c.fillRect(k.x, y0 + 3, k.w, kbH * 0.62);
+  }
+
+  if (state.waiting) {
+    const next = nextUnhitUserEvent();
+    c.font = "14px system-ui, sans-serif";
+    c.textAlign = "right";
+    c.textBaseline = "top";
+    c.fillStyle = "#c9ced8";
+    c.fillText(next ? `Waiting for your ${HAND_NAME[next.hand]}…` : "", width - 10, 10);
+    c.textAlign = "center";
+  }
+}
+
+// --------------------------------------------------------- score cursor ----
+let osmd = null;
+let cursorPos = null; // { m: measure index, s: step within measure }
+
+function syncCursor() {
+  if (!osmd || !state.score) return;
+  const stops = state.score.stops;
+  let i = Math.max(0, state.stopIdx);
+  if (state.stopIdx < 0 || stops[i].start > state.time) i = 0;
+  while (i + 1 < stops.length && stops[i + 1].start <= state.time + 1e-6) i++;
+  if (i === state.stopIdx) return;
+  state.stopIdx = i;
+  moveCursorTo(stops[i].wm, stops[i].step);
+}
+
+function moveCursorTo(m, s) {
+  const cursor = osmd.cursor;
+  const ahead = cursorPos && (m > cursorPos.m || (m === cursorPos.m && s >= cursorPos.s)) && m - cursorPos.m <= 1;
+  if (!ahead) {
+    cursor.reset();
+    cursorPos = { m: cursor.iterator.currentMeasureIndex, s: 0 };
+  }
+  let guard = 0;
+  while ((cursorPos.m !== m || cursorPos.s !== s) && !cursor.iterator.EndReached && guard++ < 10000) {
+    cursor.iterator.moveToNext();
+    const nm = cursor.iterator.currentMeasureIndex;
+    cursorPos = nm === cursorPos.m ? { m: nm, s: cursorPos.s + 1 } : { m: nm, s: 0 };
+  }
+  cursor.update();
+  scrollScoreToCursor();
+}
+
+function scrollScoreToCursor() {
+  const el = osmd.cursor.cursorElement;
+  if (!el) return;
+  const wrap = ui.scoreWrap;
+  const top = el.offsetTop;
+  const bottom = top + el.offsetHeight;
+  if (top < wrap.scrollTop + 10 || bottom > wrap.scrollTop + wrap.clientHeight - 10) {
+    wrap.scrollTo({ top: Math.max(0, top - 30), behavior: "smooth" });
+  }
+}
+
+// ---------------------------------------------------------------- setup ----
+function updateStats() {
+  if (!state.hands.size) { ui.stats.textContent = ""; return; }
+  const total = state.userEvents.filter((e) => !e.skipped).length;
+  ui.stats.textContent = `Notes ${state.stats.hit} / ${total} · Wrong ${state.stats.wrong}`
+    + (state.wait ? "" : ` · Missed ${state.stats.missed}`);
+}
+
+async function loadExercise(ex) {
+  pause();
+  ui.message.textContent = "Loading…";
+  // "no-cache": always ask the server whether the score changed (a cheap
+  // "not modified" if it didn't), instead of reusing a cached copy unchecked.
+  const res = await fetch(ex.file, { cache: "no-cache" });
+  if (!res.ok) throw new Error(`${ex.file}: ${res.status} ${res.statusText}`);
+  const text = await res.text();
+  const score = parseMusicXML(text);
+  state.score = score;
+  state.events = score.events;
+  ui.title.textContent = `${score.title}${score.composer ? " — " + score.composer : ""}`;
+  state.bpm = Math.round(score.tempo);
+  ui.tempo.value = state.bpm;
+  ui.tempoValue.textContent = state.bpm;
+  ui.from.max = score.written.length;
+  ui.from.value = 1;
+
+  if (window.opensheetmusicdisplay) {
+    if (!osmd) {
+      osmd = new opensheetmusicdisplay.OpenSheetMusicDisplay(ui.score, {
+        autoResize: true, backend: "svg", drawTitle: false, drawComposer: false,
+        drawPartNames: false, drawFingerings: true,
+        cursorsOptions: [{ type: 0, color: "#f5a623", alpha: 0.45, follow: false }],
+      });
+      osmd.zoom = 0.7;
+      // Measure numbers only at the start of each line: in a score full of
+      // finger numbers, small numbers over every other measure are confusing.
+      osmd.EngravingRules.RenderMeasureNumbersOnlyAtSystemStart = true;
+    }
+    await osmd.load(text);
+    osmd.render();
+    osmd.cursor.show();
+    cursorPos = null;
+  } else {
+    ui.score.textContent = "The sheet-music library didn't load, so only the falling notes are shown.";
+  }
+
+  setHands();
+  resize();
+  ui.message.textContent = "";
+}
+
+// ------------------------------------------------------ score pane size ----
+const SCORE_HEIGHT_KEY = "hanon.scoreHeight";
+
+function setScoreHeight(px, save = true) {
+  const header = document.querySelector("header").offsetHeight;
+  const max = Math.max(80, window.innerHeight - header - ui.splitter.offsetHeight - 160);
+  const h = Math.round(Math.min(max, Math.max(60, px)));
+  ui.scoreWrap.style.flexBasis = h + "px";
+  ui.splitter.setAttribute("aria-valuenow", String(h));
+  if (save) localStorage.setItem(SCORE_HEIGHT_KEY, String(h));
+}
+
+function setupSplitter() {
+  const saved = parseInt(localStorage.getItem(SCORE_HEIGHT_KEY), 10);
+  if (saved) setScoreHeight(saved, false);
+  let drag = null;
+  ui.splitter.addEventListener("pointerdown", (e) => {
+    drag = { y: e.clientY, h: ui.scoreWrap.offsetHeight };
+    ui.splitter.setPointerCapture(e.pointerId);
+    ui.splitter.classList.add("dragging");
+    e.preventDefault();
+  });
+  ui.splitter.addEventListener("pointermove", (e) => {
+    if (drag) setScoreHeight(drag.h + e.clientY - drag.y);
+  });
+  const end = () => { drag = null; ui.splitter.classList.remove("dragging"); };
+  ui.splitter.addEventListener("pointerup", end);
+  ui.splitter.addEventListener("pointercancel", end);
+  ui.splitter.addEventListener("dblclick", () => {
+    localStorage.removeItem(SCORE_HEIGHT_KEY);
+    ui.scoreWrap.style.flexBasis = "";
+  });
+  ui.splitter.addEventListener("keydown", (e) => {
+    const step = e.shiftKey ? 60 : 20;
+    if (e.key === "ArrowUp") setScoreHeight(ui.scoreWrap.offsetHeight - step);
+    else if (e.key === "ArrowDown") setScoreHeight(ui.scoreWrap.offsetHeight + step);
+    else return;
+    e.preventDefault();
+  });
+  // Keep a saved height sensible when the window gets smaller.
+  window.addEventListener("resize", () => {
+    if (ui.scoreWrap.style.flexBasis) setScoreHeight(ui.scoreWrap.offsetHeight, false);
+  });
+}
+
+function init() {
+  setupSplitter();
+  for (const ex of EXERCISES) ui.exercise.add(new Option(ex.label, ex.id));
+  const wanted = new URLSearchParams(location.search).get("ex");
+  const ex = EXERCISES.find((e) => e.id === wanted) || EXERCISES[0];
+  ui.exercise.value = ex.id;
+  ui.exercise.onchange = () => {
+    const next = EXERCISES.find((e) => e.id === ui.exercise.value);
+    history.replaceState(null, "", "?ex=" + next.id);
+    loadExercise(next);
+  };
+
+  ui.play.onclick = () => (state.playing ? pause() : play());
+  ui.restart.onclick = restart;
+  ui.mode.onchange = setHands;
+  ui.wait.onchange = () => {
+    state.wait = ui.wait.checked;
+    state.waiting = false;
+    reanchor();
+    updateFollowControl();
+    updateStats();
+  };
+  ui.tempo.oninput = () => {
+    state.time = currentTime();
+    state.bpm = parseInt(ui.tempo.value, 10);
+    ui.tempoValue.textContent = state.bpm;
+    reanchor();
+  };
+  ui.from.onchange = restart;
+  ui.midi.onclick = connectMidi;
+
+  document.addEventListener("keydown", (e) => {
+    if (e.code === "Space" && !["INPUT", "SELECT", "BUTTON"].includes(e.target.tagName)) {
+      e.preventDefault();
+      state.playing ? pause() : play();
+    }
+  });
+
+  const pointers = new Map();
+  ui.canvas.addEventListener("pointerdown", (e) => {
+    const r = ui.canvas.getBoundingClientRect();
+    const m = keyAt(e.clientX - r.left, e.clientY - r.top);
+    if (m == null) return;
+    ui.canvas.setPointerCapture(e.pointerId);
+    pointers.set(e.pointerId, m);
+    noteOn(m, 0.7, true);
+  });
+  const release = (e) => {
+    const m = pointers.get(e.pointerId);
+    if (m == null) return;
+    pointers.delete(e.pointerId);
+    noteOff(m);
+  };
+  ui.canvas.addEventListener("pointerup", release);
+  ui.canvas.addEventListener("pointercancel", release);
+
+  new ResizeObserver(resize).observe(ui.canvas);
+  loadExercise(ex).catch((err) => { ui.message.textContent = "Couldn't load the score: " + err.message; });
+  requestAnimationFrame(tick);
+}
+
+// For automated tests: play notes without a MIDI keyboard.
+window.hanonPlayer = {
+  state, noteOn, noteOff, play, pause, seek, restart,
+  get osmd() { return osmd; },
+};
+
+init();

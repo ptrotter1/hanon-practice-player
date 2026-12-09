@@ -1,0 +1,48 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Hanon practice player</title>
+  <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'><rect width='16' height='16' rx='3' fill='%23f5a623'/><rect x='3' y='3' width='3' height='10' fill='%23fff'/><rect x='7' y='3' width='3' height='10' fill='%23fff'/><rect x='11' y='3' width='2' height='10' fill='%23fff'/></svg>">
+  <link rel="stylesheet" href="player/style.css">
+  <script src="https://cdn.jsdelivr.net/npm/opensheetmusicdisplay@3.0.0/build/opensheetmusicdisplay.min.js"
+          integrity="sha384-BvGELjnvuscwJK84Xwt8yzm5PQJJNINcqI9zCpdZAnNrd8L9OAJISKpw3Vtw5nf6"
+          crossorigin="anonymous"></script>
+</head>
+<body>
+  <header>
+    <div class="row">
+      <strong id="title">Hanon</strong>
+      <label>Exercise <select id="exercise"></select></label>
+      <button id="play" class="primary">Play</button>
+      <button id="restart">Restart</button>
+      <label>From measure <input id="from-measure" type="number" min="1" value="1"></label>
+      <span id="message"></span>
+    </div>
+    <div class="row">
+      <label>I play
+        <select id="mode">
+          <option value="watch">nothing (listen)</option>
+          <option value="R">right hand</option>
+          <option value="L">left hand</option>
+          <option value="both">both hands</option>
+        </select>
+      </label>
+      <label title="Stop and wait until you play the right notes"><input id="wait" type="checkbox" checked> Wait for me</label>
+      <label title="Play ahead of the tempo and the music jumps forward to keep up with you (needs Wait for me)"><input id="follow" type="checkbox"> Follow me</label>
+      <label class="tempo">♩ = <input id="tempo" type="range" min="30" max="140" value="60"> <span id="tempo-value">60</span></label>
+      <label><input id="metronome" type="checkbox"> Metronome</label>
+      <label title="Turn on if your keyboard makes no sound of its own"><input id="sound-mine" type="checkbox"> Sound for my keyboard</label>
+      <button id="midi">Connect MIDI keyboard</button>
+      <span id="midi-status"></span>
+      <span id="stats"></span>
+    </div>
+  </header>
+  <div id="score-wrap"><div id="score"></div></div>
+  <div id="splitter" role="separator" aria-orientation="horizontal" aria-label="Resize the score"
+       tabindex="0" title="Drag to resize the score (double-click to reset)"></div>
+  <canvas id="roll"></canvas>
+  <script type="module" src="player/app.js"></script>
+</body>
+</html>

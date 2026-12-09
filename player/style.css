@@ -1,0 +1,104 @@
+:root {
+  color-scheme: dark;
+  --bg: #121417;
+  --panel: #1f2227;
+  --text: #e3e6eb;
+  --muted: #9aa1ad;
+  --accent: #f5a623;
+}
+
+* { box-sizing: border-box; }
+
+html, body {
+  margin: 0;
+  height: 100%;
+  background: var(--bg);
+  color: var(--text);
+  font: 14px/1.4 system-ui, -apple-system, "Segoe UI", sans-serif;
+}
+
+body {
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+
+header {
+  background: var(--panel);
+  padding: 8px 12px;
+  border-bottom: 1px solid #2d3138;
+}
+
+.row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 16px;
+  padding: 3px 0;
+}
+
+#title { font-size: 15px; }
+
+label { display: inline-flex; align-items: center; gap: 6px; color: var(--muted); }
+label:has(input:disabled) { opacity: 0.5; }
+
+select, input[type="number"], button {
+  font: inherit;
+  color: var(--text);
+  background: #2b2f36;
+  border: 1px solid #3a3f48;
+  border-radius: 6px;
+  padding: 4px 10px;
+}
+
+input[type="number"] { width: 4.5em; padding: 4px 6px; }
+button { cursor: pointer; }
+button:hover { background: #343943; }
+button.primary { background: var(--accent); border-color: var(--accent); color: #1a1a1a; font-weight: 600; min-width: 5em; }
+button.primary:hover { filter: brightness(1.08); }
+
+.tempo input { width: 140px; accent-color: var(--accent); }
+#tempo-value { color: var(--text); min-width: 2.2em; font-variant-numeric: tabular-nums; }
+#message { color: var(--accent); }
+#midi-status, #stats { color: var(--muted); font-variant-numeric: tabular-nums; }
+
+#score-wrap {
+  flex: 0 0 34vh;   /* the splitter sets this in pixels once dragged */
+  overflow-y: auto;
+  background: #fbfaf7;
+}
+
+#splitter {
+  flex: 0 0 8px;
+  background: #2d3138;
+  cursor: row-resize;
+  touch-action: none;
+  position: relative;
+}
+#splitter::after {          /* grip */
+  content: "";
+  position: absolute;
+  left: 50%;
+  top: 2px;
+  width: 40px;
+  height: 4px;
+  margin-left: -20px;
+  border-radius: 2px;
+  background: #5a606b;
+}
+#splitter:hover, #splitter:focus-visible, #splitter.dragging { background: #3a3f48; outline: none; }
+#splitter:hover::after, #splitter:focus-visible::after, #splitter.dragging::after { background: var(--accent); }
+
+#score {
+  position: relative;  /* the score cursor is positioned inside this */
+  color: #222;
+  min-height: 100%;
+}
+
+#roll {
+  flex: 1 1 auto;
+  width: 100%;
+  min-height: 200px;
+  display: block;
+  touch-action: none;
+}

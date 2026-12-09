@@ -1,0 +1,4 @@
+.DS_Store
+__pycache__/
+# The source scan stays local until its origin is checked.
+Hanon.pdf
