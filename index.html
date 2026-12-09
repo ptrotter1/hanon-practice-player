@@ -34,12 +34,8 @@
       <label class="tempo">♩ = <input id="tempo" type="range" min="30" max="140" value="60" list="tempo-marks"> <span id="tempo-value">60</span>
         <span id="tempo-book" hidden></span></label>
       <datalist id="tempo-marks"></datalist>
-      <span id="speed" hidden title="How fast you're playing, from your last few correct notes, compared with the tempo setting">
-        You ♩ = <span id="speed-value">–</span>
-        <span id="speed-track" aria-hidden="true"><span id="speed-zone"></span><span id="speed-mid"></span><span id="speed-needle" hidden></span></span>
-        <span id="speed-verdict"></span>
-      </span>
       <label><input id="metronome" type="checkbox"> Metronome</label>
+      <label title="Show how fast you're playing compared with the tempo setting"><input id="speed-on" type="checkbox" checked> Speed meter</label>
       <label title="Turn on if your keyboard makes no sound of its own"><input id="sound-mine" type="checkbox"> Sound for my keyboard</label>
       <button id="midi">Connect MIDI keyboard</button>
       <span id="midi-status"></span>
@@ -55,7 +51,17 @@
       <div id="about-body"></div>
     </details>
   </header>
-  <div id="score-wrap"><div id="score"></div></div>
+  <div id="score-wrap">
+    <!-- Floats over the score's top-right corner and stays there as it scrolls. -->
+    <div id="score-overlay">
+      <div id="speed" hidden title="How fast you're playing, from your last few correct notes, compared with the tempo setting">
+        You ♩ = <span id="speed-value">–</span>
+        <span id="speed-track" aria-hidden="true"><span id="speed-zone"></span><span id="speed-mid"></span><span id="speed-needle" hidden></span></span>
+        <span id="speed-verdict"></span>
+      </div>
+    </div>
+    <div id="score"></div>
+  </div>
   <div id="splitter" role="separator" aria-orientation="horizontal" aria-label="Resize the score"
        tabindex="0" title="Drag to resize the score (double-click to reset)"></div>
   <canvas id="roll"></canvas>

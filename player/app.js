@@ -12,7 +12,11 @@ const HAND_COLOR = { R: "#43b047", L: "#3d8bd9" };
 const HAND_NAME = { R: "right hand", L: "left hand" };
 const WRONG_COLOR = "#e5484d";
 const LEAD_IN = 2;          // beats before the first note
-const VISIBLE_BEATS = 3;    // beats of falling notes on screen
+const VISIBLE_BEATS = 3;    // beats of falling notes on screen, when there's room
+const MIN_PX_PER_BEAT = 72; // notes never get smaller than this: a sixteenth is
+                            // 18px, room for a ~13px finger number. When the
+                            // panel is too short for 3 beats at this size, it
+                            // shows fewer beats instead of squashing the notes.
 const EARLY = 0.35;         // beats: how early a key press still counts for a note
 const LATE = 0.35;          // beats: how late, when not waiting
 
@@ -26,7 +30,7 @@ const ui = {
   tempoMarks: $("tempo-marks"), tempoBook: $("tempo-book"),
   about: $("about"), aboutSummary: $("about-summary"), aboutBody: $("about-body"),
   notice: $("notice"), noticeConnect: $("notice-connect"), noticePlay: $("notice-play"),
-  speed: $("speed"), speedValue: $("speed-value"), speedNeedle: $("speed-needle"), speedVerdict: $("speed-verdict"),
+  speedOn: $("speed-on"), speed: $("speed"), speedValue: $("speed-value"), speedNeedle: $("speed-needle"), speedVerdict: $("speed-verdict"),
 };
 
 const state = {
@@ -131,6 +135,7 @@ function requestPlay() {
   if (keyboardCount === 0 && sessionStorage.getItem(WARNED_KEY) !== "1") {
     sessionStorage.setItem(WARNED_KEY, "1");
     ui.notice.hidden = false;
+    fitAbout();
     return;
   }
   play();
@@ -142,6 +147,7 @@ function togglePlay() {
 
 function play() {
   ui.notice.hidden = true;
+  fitAbout();
   ensureAudio();
   if (state.finished) seek(startBeat());
   state.playing = true;
@@ -353,7 +359,7 @@ async function connectMidi() {
         if (input.state === "connected") names.push(input.name);
       }
       keyboardCount = names.length;
-      if (keyboardCount) ui.notice.hidden = true;
+      if (keyboardCount) { ui.notice.hidden = true; fitAbout(); }
       ui.midiStatus.textContent = names.length ? "MIDI: " + names.join(", ") : "No MIDI keyboard found.";
     };
     access.onstatechange = attach;
@@ -436,7 +442,8 @@ function draw() {
   const c = ctx2d;
   const { width, fallH, kbH, keys } = layout;
   const t = state.time;
-  const ppb = fallH / VISIBLE_BEATS;
+  const ppb = Math.max(MIN_PX_PER_BEAT, fallH / VISIBLE_BEATS);
+  const ahead = fallH / ppb;  // beats on screen
   c.clearRect(0, 0, width, layout.height);
 
   // Background lanes for black keys.
@@ -468,7 +475,7 @@ function draw() {
   c.textBaseline = "middle";
   const user = state.hands;
   for (const e of state.events) {
-    if (e.start > t + VISIBLE_BEATS + 0.1) break;
+    if (e.start > t + ahead + 0.1) break;
     if (e.start + e.dur < t - 0.5) continue;
     const k = keys.get(e.midi);
     if (!k) continue;
@@ -630,8 +637,13 @@ function fitBpm(pts) {
   return den > 0 ? (num / den) * 60000 : null;
 }
 
+// Shown when you're playing a hand and the "Speed meter" box is ticked.
+function updateSpeedVisibility() {
+  ui.speed.hidden = state.hands.size === 0 || !ui.speedOn.checked;
+}
+
 function showSpeed(bpm) {
-  ui.speed.hidden = state.hands.size === 0;
+  updateSpeedVisibility();
   if (bpm == null || !Number.isFinite(bpm) || bpm <= 0) {
     ui.speedValue.textContent = "–";
     ui.speedNeedle.hidden = true;
@@ -714,7 +726,9 @@ const SCORE_HEIGHT_KEY = "hanon.scoreHeight";
 
 function setScoreHeight(px, save = true) {
   const header = document.querySelector("header").offsetHeight;
-  const max = Math.max(80, window.innerHeight - header - ui.splitter.offsetHeight - 160);
+  // Leave the falling notes and keyboard their minimum height (from the CSS).
+  const rollMin = parseFloat(getComputedStyle(ui.canvas).minHeight) || 0;
+  const max = Math.max(60, window.innerHeight - header - ui.splitter.offsetHeight - rollMin);
   const h = Math.round(Math.min(max, Math.max(60, px)));
   ui.scoreWrap.style.flexBasis = h + "px";
   ui.splitter.setAttribute("aria-valuenow", String(h));
@@ -750,8 +764,20 @@ function setupSplitter() {
   });
   // Keep a saved height sensible when the window gets smaller.
   window.addEventListener("resize", () => {
+    fitAbout();
     if (ui.scoreWrap.style.flexBasis) setScoreHeight(ui.scoreWrap.offsetHeight, false);
   });
+}
+
+// The About text scrolls in a box no taller than the room left once the score
+// and the keyboard have their minimum heights (at most 30% of the window), so
+// opening it never pushes the keyboard off the bottom of the screen.
+function fitAbout() {
+  if (!ui.about.open) return;
+  const css = (el) => parseFloat(getComputedStyle(el).minHeight) || 0;
+  const rest = document.querySelector("header").offsetHeight - ui.aboutBody.offsetHeight;
+  const room = window.innerHeight - rest - ui.splitter.offsetHeight - css(ui.scoreWrap) - css(ui.canvas);
+  ui.aboutBody.style.maxHeight = Math.max(48, Math.min(room, window.innerHeight * 0.3)) + "px";
 }
 
 async function loadCatalogue() {
@@ -810,6 +836,7 @@ function showAbout(ex) {
   const tempo = ex.tempo ? ` · M.M. ♩ = ${ex.tempo[0]} to ${ex.tempo[1]}` : "";
   ui.aboutSummary.textContent = `About ${ex.label} — ${part.title}${tempo}`;
   ui.about.hidden = false;
+  fitAbout();
 
   // The book's double metronome mark: start at the first, work up to the second.
   ui.tempoMarks.replaceChildren(...(ex.tempo || []).map((v) => new Option(String(v), String(v))));
@@ -821,7 +848,7 @@ function showAbout(ex) {
 // Practice settings survive a reload. Tempo and starting measure are kept for
 // each exercise, since each one is worked up from 60 to 108 on its own.
 const SETTINGS_KEY = "hanon.settings";
-const TOGGLES = ["wait", "follow", "metronome", "soundMine"];
+const TOGGLES = ["wait", "follow", "metronome", "soundMine", "speedOn"];
 
 function readSettings() {
   let saved = null;
@@ -853,7 +880,10 @@ function restoreSettings() {
 async function init() {
   setupSplitter();
   ui.about.open = localStorage.getItem(ABOUT_OPEN_KEY) === "1";
-  ui.about.addEventListener("toggle", () => localStorage.setItem(ABOUT_OPEN_KEY, ui.about.open ? "1" : "0"));
+  ui.about.addEventListener("toggle", () => {
+    localStorage.setItem(ABOUT_OPEN_KEY, ui.about.open ? "1" : "0");
+    fitAbout();
+  });
   try {
     await loadCatalogue();
   } catch (err) {
@@ -891,7 +921,8 @@ async function init() {
   ui.from.onchange = restart;
   ui.midi.onclick = connectMidi;
   // Save after each control's own handler has run.
-  for (const el of [ui.exercise, ui.mode, ui.wait, ui.follow, ui.metronome, ui.soundMine, ui.tempo, ui.from]) {
+  ui.speedOn.addEventListener("change", updateSpeedVisibility);
+  for (const el of [ui.exercise, ui.mode, ui.wait, ui.follow, ui.metronome, ui.soundMine, ui.speedOn, ui.tempo, ui.from]) {
     el.addEventListener("change", saveSettings);
   }
 

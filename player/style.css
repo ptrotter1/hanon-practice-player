@@ -63,7 +63,8 @@ button.primary:hover { filter: brightness(1.08); }
 #midi-status, #stats { color: var(--muted); font-variant-numeric: tabular-nums; }
 
 #score-wrap {
-  flex: 0 0 34vh;   /* the splitter sets this in pixels once dragged */
+  flex: 0 1 34vh;   /* the splitter sets the height in pixels once dragged */
+  min-height: 60px; /* when space runs short, the score gives way first, down to this */
   overflow-y: auto;
   background: #fbfaf7;
 }
@@ -96,9 +97,11 @@ button.primary:hover { filter: brightness(1.08); }
 }
 
 #roll {
-  flex: 1 1 auto;
+  /* Fills what the score leaves. Basis 0, not auto: a canvas's "auto" size
+     is its pixel buffer, which on a high-DPI screen is twice its real size. */
+  flex: 1 1 0;
   width: 100%;
-  min-height: 200px;
+  min-height: 200px;         /* the splitter stops here too */
   display: block;
   touch-action: none;
 }
@@ -138,32 +141,58 @@ button.primary:hover { filter: brightness(1.08); }
 }
 #notice[hidden] { display: none; }
 
-/* Speed meter: your tempo against the tempo setting. The middle line is the
-   setting, the green band is "on tempo" (within 5%), the ends are 30% off. */
-#speed { display: inline-flex; align-items: center; gap: 6px; color: var(--muted); }
+/* Speed meter: your tempo against the tempo setting, floating over the
+   score's top-right corner. The middle line is the setting, the green band is
+   "on tempo" (within 5%), the ends are 30% off. Translucent so the notes
+   underneath stay readable, and it lets clicks through to the score. */
+#score-overlay {
+  position: sticky;          /* stays at the top of the pane while the score scrolls */
+  top: 0;
+  height: 0;                 /* takes no space: the score starts where it did */
+  z-index: 5;
+  pointer-events: none;
+}
+#speed {
+  position: absolute;
+  top: 10px;
+  right: 16px;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 7px 14px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.5);
+  border: 1px solid rgba(31, 34, 39, 0.18);
+  box-shadow: 0 2px 10px rgba(0, 0, 0, 0.12);
+  color: #2b2f36;
+  font-size: 16px;
+  /* a white outline keeps the text readable where it crosses a note */
+  text-shadow: 0 0 2px #fff, 0 0 3px #fff, 0 0 4px #fff;
+  white-space: nowrap;
+}
 #speed[hidden] { display: none; }
-#speed-value { color: var(--text); min-width: 2.2em; text-align: right; font-variant-numeric: tabular-nums; font-weight: 600; }
+#speed-value { color: #121417; min-width: 2.2em; text-align: right; font-variant-numeric: tabular-nums; font-weight: 700; font-size: 20px; }
 #speed-track {
   position: relative;
-  width: 120px;
-  height: 10px;
-  border-radius: 5px;
-  background: linear-gradient(to right, #4d86c9 0%, #2b2f36 40%, #2b2f36 60%, #f5a623 100%);
-  border: 1px solid #3a3f48;
+  width: 170px;
+  height: 14px;
+  border-radius: 7px;
+  background: linear-gradient(to right, rgba(61, 139, 217, 0.85) 0%, rgba(220, 222, 226, 0.7) 40%, rgba(220, 222, 226, 0.7) 60%, rgba(245, 166, 35, 0.9) 100%);
+  border: 1px solid rgba(31, 34, 39, 0.3);
 }
 #speed-zone {                /* within 5% either way: 5/30 of each half */
   position: absolute; top: 0; bottom: 0;
   left: calc(50% - 50% * 5 / 30); right: calc(50% - 50% * 5 / 30);
-  background: #2f7d3a;
+  background: rgba(67, 176, 71, 0.75);
 }
-#speed-mid { position: absolute; top: -3px; bottom: -3px; left: 50%; width: 1px; background: var(--text); }
+#speed-mid { position: absolute; top: -4px; bottom: -4px; left: 50%; width: 2px; margin-left: -1px; background: #2b2f36; }
 #speed-needle {
-  position: absolute; top: -4px; bottom: -4px; width: 4px; margin-left: -2px;
-  border-radius: 2px; background: #fff; box-shadow: 0 0 0 1px #000;
+  position: absolute; top: -5px; bottom: -5px; width: 5px; margin-left: -2.5px;
+  border-radius: 3px; background: #121417; box-shadow: 0 0 0 1.5px #fff;
   transition: left 0.15s ease-out;
 }
 #speed-needle[hidden] { display: none; }
-#speed-verdict { min-width: 6.5em; font-variant-numeric: tabular-nums; }
-#speed[data-verdict="on"] #speed-verdict { color: #6fd17a; }
-#speed[data-verdict="fast"] #speed-verdict { color: #ffbe4d; }
-#speed[data-verdict="slow"] #speed-verdict { color: #7db3ee; }
+#speed-verdict { min-width: 6.5em; font-weight: 600; font-variant-numeric: tabular-nums; }
+#speed[data-verdict="on"] #speed-verdict { color: #1b6e27; }
+#speed[data-verdict="fast"] #speed-verdict { color: #9a4f00; }
+#speed[data-verdict="slow"] #speed-verdict { color: #1f5ea8; }
