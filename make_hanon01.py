@@ -160,11 +160,12 @@ def book_part_xml():
         out.append("    </measure>")
 
     # Final measure, after the repeat: both hands' C as half notes on the bass staff.
-    # It starts a line of its own so the book's note can sit beside it: at the
-    # end of a full line there's no room, and the text gets moved elsewhere.
+    # The book prints its note in the margin beside this bar. MusicXML has no
+    # margin text, so it's an ordinary direction here (other programs show it
+    # above the bar), with an id the player looks for: it takes the text out
+    # and sets it in the margin itself. See placeMarginNotes() in player/app.js.
     out.append(f'    <measure number="{len(rh) + 1}">')
-    out.append('      <print new-system="yes"/>')
-    out.append('      <direction placement="above"><direction-type>'
+    out.append('      <direction placement="above" id="margin-note-1"><direction-type>'
                f'<words font-size="8">{" ".join(FINAL_NOTE_TEXT)}</words>'
                "</direction-type><staff>1</staff></direction>")
     def editorial(hand, place):

@@ -198,3 +198,16 @@ button.primary:hover { filter: brightness(1.08); }
 #speed[data-verdict="slow"] #speed-verdict { color: #1f5ea8; }
 #about-body .editorial { margin-top: 10px; padding: 6px 10px; border-left: 3px solid var(--accent); background: rgba(245, 166, 35, 0.08); font-family: system-ui, -apple-system, "Segoe UI", sans-serif; font-size: 14px; }
 #about-body .editorial h4 { margin: 0 0 2px; font-size: 13px; color: var(--accent); }
+
+/* A note the book prints in the margin beside a bar, set by placeMarginNotes(). */
+.margin-note {
+  position: absolute;
+  color: #000;
+  font-family: "Times New Roman", Times, serif;
+  line-height: 1.2;
+  text-align: center;
+  hyphens: auto;
+  -webkit-hyphens: auto;
+  pointer-events: none;
+}
+.margin-note.above { text-align: right; }

@@ -582,6 +582,157 @@ function moveCursorTo(m, s) {
   scrollScoreToCursor();
 }
 
+// ---------------------------------------------------------- margin notes ----
+// The book prints some notes in the margin beside a bar: No. 1's "As soon as
+// Ex. 1 is mastered, go on to Ex. 2 without stopping on this note." beside
+// its final bar. MusicXML has no margin text, so in the score file these are
+// ordinary directions with an id starting "margin-note" (other programs show
+// them above the bar). The library would draw one at the start of the line,
+// far from its bar, so the player takes them out and sets them itself, in a
+// narrow column just right of the bar, as the book does. If the bar ends a
+// full line, the line is broken a few bars earlier to make room.
+const MARGIN_NOTE_WIDTH = 104;  // px at the default zoom: the book's short lines
+const MARGIN_NOTE_GAP = 12;     // px between the barline and the text
+let marginNotes = [];           // { index: measure index, text }
+let forcedBreaks = [];          // source measures given a line break for room
+
+function takeMarginNotes(text) {
+  const doc = new DOMParser().parseFromString(text, "application/xml");
+  const dirs = [...doc.querySelectorAll('direction[id^="margin-note"]')];
+  if (!dirs.length || doc.querySelector("parsererror")) return { xml: text, notes: [] };
+  const firstPart = doc.querySelector("part");
+  const notes = [];
+  for (const dir of dirs) {
+    const measure = dir.closest("measure");
+    const part = dir.closest("part");
+    if (part === firstPart) {
+      const index = [...part.children].filter((c) => c.tagName === "measure").indexOf(measure);
+      const words = [...dir.querySelectorAll("words")].map((w) => w.textContent.trim()).join(" ");
+      if (index >= 0 && words) notes.push({ index, text: words });
+    }
+    dir.remove();
+  }
+  return { xml: new XMLSerializer().serializeToString(doc), notes };
+}
+
+// Draw the score, make room for margin notes, place them, and put the cursor back.
+function renderScore() {
+  for (const m of forcedBreaks) m.printNewSystemXml = false;
+  forcedBreaks = [];
+  osmd.render();
+  for (const note of marginNotes) makeRoomFor(note);
+  placeMarginNotes();
+  osmd.cursor.show();   // the redraw resets the cursor; syncCursor() moves it back
+  cursorPos = null;
+  state.stopIdx = -1;
+}
+
+const unitPx = () => osmd.zoom * 10;   // the library's units are 10px at zoom 1
+const marginNeed = () => (MARGIN_NOTE_GAP + MARGIN_NOTE_WIDTH) * osmd.zoom / 0.7;
+
+// Room to the right of a note's bar, in px, or null if it isn't the last bar
+// on its line (then there's no margin beside it).
+function marginRoom(note) {
+  const gm = osmd.GraphicSheet.MeasureList[note.index]?.[0];
+  if (!gm) return null;
+  const line = gm.ParentMusicSystem.GraphicalMeasures;
+  if (line[line.length - 1][0] !== gm) return null;
+  const pageW = osmd.GraphicSheet.MusicPages[0].PositionAndShape.Size.width;
+  const right = gm.PositionAndShape.AbsolutePosition.x + gm.PositionAndShape.Size.width;
+  return { gm, line, px: (pageW - right) * unitPx() };
+}
+
+// If the final bar ends too near the edge for its note, lay the lines out
+// again so the last line ends short: the bars are spread evenly over the
+// other lines (rather than leaving a few stretched across a line of their
+// own). Starts from an estimate of how many bars fit on the last line, then
+// redraws and checks, using fewer bars or one more line until it works.
+function makeRoomFor(note) {
+  let room = marginRoom(note);
+  const sources = osmd.Sheet.SourceMeasures;
+  const total = sources.length;
+  if (!room || room.px >= marginNeed() || note.index !== total - 1) return;
+  const systems = () => osmd.GraphicSheet.MusicPages.flatMap((p) => p.MusicSystems);
+  const capacity = Math.max(...systems().map((sys) => sys.GraphicalMeasures.length));
+
+  // Estimate: the most bars that can end the last line with room to spare.
+  const { line } = room;
+  const pageW = osmd.GraphicSheet.MusicPages[0].PositionAndShape.Size.width;
+  const at = (i) => line[i][0].PositionAndShape.AbsolutePosition.x;
+  const end = line[line.length - 1][0].PositionAndShape;
+  const right = end.AbsolutePosition.x + end.Size.width;
+  const startExtra = line[0][0].beginInstructionsWidth || 6;   // clef and key on a new line
+  let lastCount = 1;
+  for (let i = 1; i < line.length; i++) {
+    if (right - (at(i) - at(0)) + startExtra + marginNeed() / unitPx() <= pageW) { lastCount = line.length - i; break; }
+  }
+
+  let extraLines = 0;
+  for (let tries = 0; tries < 10 && lastCount >= 1; tries++) {
+    const rest = total - lastCount;
+    const lines = Math.max(1, Math.ceil(rest / capacity)) + extraLines;
+    const sizes = [];
+    for (let left = rest, n = lines; n > 0; n--) { const size = Math.ceil(left / n); sizes.push(size); left -= size; }
+    setLineBreaks(sizes);
+    osmd.render();
+    if (systems().length > lines + 1) { extraLines++; continue; }   // a line overflowed
+    room = marginRoom(note);
+    if (room && room.px >= marginNeed()) return;
+    lastCount--;
+  }
+  setLineBreaks([]);   // no luck: the library's own layout, and the note goes above the bar
+  osmd.render();
+}
+
+// Break the lines after the given numbers of bars (the rest form the last line).
+function setLineBreaks(sizes) {
+  for (const m of forcedBreaks) m.printNewSystemXml = false;
+  forcedBreaks = [];
+  const sources = osmd.Sheet.SourceMeasures;
+  let i = 0;
+  for (const size of sizes) {
+    i += size;
+    const source = sources[i];
+    if (source && !source.printNewSystemXml) {
+      source.printNewSystemXml = true;
+      forcedBreaks.push(source);
+    }
+  }
+}
+
+function placeMarginNotes() {
+  const pageEl = ui.score.querySelector("[id^=osmdCanvasPage]");
+  ui.score.querySelectorAll(".margin-note").forEach((el) => el.remove());
+  if (!pageEl) return;
+  const u = unitPx();
+  const scale = osmd.zoom / 0.7;
+  for (const note of marginNotes) {
+    const room = marginRoom(note);
+    const el = document.createElement("div");
+    el.className = "margin-note";
+    el.lang = "en";   // lets the browser hyphenate, as the book does ("stop-ping")
+    el.textContent = note.text;
+    el.style.fontSize = `${11 * scale}px`;
+    if (room && room.px >= marginNeed() * 0.8) {
+      const pos = room.gm.PositionAndShape;
+      el.style.left = `${(pos.AbsolutePosition.x + pos.Size.width) * u + MARGIN_NOTE_GAP * scale}px`;
+      el.style.top = `${pos.AbsolutePosition.y * u - 2 * scale}px`;
+      el.style.width = `${Math.min(MARGIN_NOTE_WIDTH * scale, room.px - MARGIN_NOTE_GAP * scale - 4)}px`;
+    } else {
+      // No margin to be had: above the bar, ending at its barline.
+      const gm = osmd.GraphicSheet.MeasureList[note.index]?.[0];
+      if (!gm) continue;
+      const pos = gm.PositionAndShape;
+      const right = (pos.AbsolutePosition.x + pos.Size.width) * u;
+      el.classList.add("above");
+      el.style.width = `${Math.min(right - 4, 420 * scale)}px`;
+      el.style.left = `${right - parseFloat(el.style.width)}px`;
+      el.style.top = `${pos.AbsolutePosition.y * u - 34 * scale}px`;
+    }
+    pageEl.append(el);
+  }
+}
+
 function scrollScoreToCursor() {
   const el = osmd.cursor.cursorElement;
   if (!el) return;
@@ -699,7 +850,8 @@ async function loadExercise(ex) {
   if (window.opensheetmusicdisplay) {
     if (!osmd) {
       osmd = new opensheetmusicdisplay.OpenSheetMusicDisplay(ui.score, {
-        autoResize: true, backend: "svg", drawTitle: false, drawComposer: false,
+        // Redrawn on resize by renderScore(), which also places margin notes.
+        autoResize: false, backend: "svg", drawTitle: false, drawComposer: false,
         drawPartNames: false, drawFingerings: true,
         newSystemFromXML: true,  // obey the score's own line breaks
         cursorsOptions: [{ type: 0, color: "#f5a623", alpha: 0.45, follow: false }],
@@ -709,10 +861,11 @@ async function loadExercise(ex) {
       // finger numbers, small numbers over every other measure are confusing.
       osmd.EngravingRules.RenderMeasureNumbersOnlyAtSystemStart = true;
     }
-    await osmd.load(text);
-    osmd.render();
-    osmd.cursor.show();
-    cursorPos = null;
+    const { xml, notes } = takeMarginNotes(text);
+    marginNotes = notes;
+    forcedBreaks = [];
+    await osmd.load(xml);
+    renderScore();
   } else {
     ui.score.textContent = "The sheet-music library didn't load, so only the falling notes are shown.";
   }
@@ -961,6 +1114,16 @@ async function init() {
   ui.canvas.addEventListener("pointercancel", release);
 
   new ResizeObserver(resize).observe(ui.canvas);
+  // Redraw the score when its width changes (the library's own resizing is off
+  // so that margin notes can be placed after each redraw).
+  let scoreWidth = 0, redraw = 0;
+  new ResizeObserver(() => {
+    const w = ui.scoreWrap.clientWidth;
+    if (!osmd || !state.score || Math.abs(w - scoreWidth) < 1) return;
+    scoreWidth = w;
+    clearTimeout(redraw);
+    redraw = setTimeout(renderScore, 150);
+  }).observe(ui.scoreWrap);
   loadExercise(ex).catch((err) => { ui.message.textContent = "Couldn't load the score: " + err.message; });
   requestAnimationFrame(tick);
 }
