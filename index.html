@@ -34,6 +34,11 @@
       <label class="tempo">♩ = <input id="tempo" type="range" min="30" max="140" value="60" list="tempo-marks"> <span id="tempo-value">60</span>
         <span id="tempo-book" hidden></span></label>
       <datalist id="tempo-marks"></datalist>
+      <span id="speed" hidden title="How fast you're playing, from your last few correct notes, compared with the tempo setting">
+        You ♩ = <span id="speed-value">–</span>
+        <span id="speed-track" aria-hidden="true"><span id="speed-zone"></span><span id="speed-mid"></span><span id="speed-needle" hidden></span></span>
+        <span id="speed-verdict"></span>
+      </span>
       <label><input id="metronome" type="checkbox"> Metronome</label>
       <label title="Turn on if your keyboard makes no sound of its own"><input id="sound-mine" type="checkbox"> Sound for my keyboard</label>
       <button id="midi">Connect MIDI keyboard</button>

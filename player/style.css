@@ -137,3 +137,33 @@ button.primary:hover { filter: brightness(1.08); }
   color: var(--text);
 }
 #notice[hidden] { display: none; }
+
+/* Speed meter: your tempo against the tempo setting. The middle line is the
+   setting, the green band is "on tempo" (within 5%), the ends are 30% off. */
+#speed { display: inline-flex; align-items: center; gap: 6px; color: var(--muted); }
+#speed[hidden] { display: none; }
+#speed-value { color: var(--text); min-width: 2.2em; text-align: right; font-variant-numeric: tabular-nums; font-weight: 600; }
+#speed-track {
+  position: relative;
+  width: 120px;
+  height: 10px;
+  border-radius: 5px;
+  background: linear-gradient(to right, #4d86c9 0%, #2b2f36 40%, #2b2f36 60%, #f5a623 100%);
+  border: 1px solid #3a3f48;
+}
+#speed-zone {                /* within 5% either way: 5/30 of each half */
+  position: absolute; top: 0; bottom: 0;
+  left: calc(50% - 50% * 5 / 30); right: calc(50% - 50% * 5 / 30);
+  background: #2f7d3a;
+}
+#speed-mid { position: absolute; top: -3px; bottom: -3px; left: 50%; width: 1px; background: var(--text); }
+#speed-needle {
+  position: absolute; top: -4px; bottom: -4px; width: 4px; margin-left: -2px;
+  border-radius: 2px; background: #fff; box-shadow: 0 0 0 1px #000;
+  transition: left 0.15s ease-out;
+}
+#speed-needle[hidden] { display: none; }
+#speed-verdict { min-width: 6.5em; font-variant-numeric: tabular-nums; }
+#speed[data-verdict="on"] #speed-verdict { color: #6fd17a; }
+#speed[data-verdict="fast"] #speed-verdict { color: #ffbe4d; }
+#speed[data-verdict="slow"] #speed-verdict { color: #7db3ee; }

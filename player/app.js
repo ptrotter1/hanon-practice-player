@@ -26,6 +26,7 @@ const ui = {
   tempoMarks: $("tempo-marks"), tempoBook: $("tempo-book"),
   about: $("about"), aboutSummary: $("about-summary"), aboutBody: $("about-body"),
   notice: $("notice"), noticeConnect: $("notice-connect"), noticePlay: $("notice-play"),
+  speed: $("speed"), speedValue: $("speed-value"), speedNeedle: $("speed-needle"), speedVerdict: $("speed-verdict"),
 };
 
 const state = {
@@ -33,6 +34,7 @@ const state = {
   hands: new Set(), wait: true, bpm: 60,
   playing: false, time: -LEAD_IN, anchor: null, waiting: false, finished: false,
   userIdx: 0, schedIdx: 0, nextClick: 0, stopIdx: -1,
+  lastPlayed: -Infinity,       // beat of the latest note you played correctly
   pressed: new Map(),          // midi -> { ok, hand }
   stats: { hit: 0, wrong: 0, missed: 0 },
 };
@@ -178,9 +180,11 @@ function seek(beat) {
   state.nextClick = Math.ceil(beat);
   state.stats = { hit: 0, wrong: 0, missed: 0 };
   state.stopIdx = -1;
+  state.lastPlayed = -Infinity;
   state.pressed.clear();
   keysDown.clear();
   if (state.playing) reanchor();
+  speedReset();
   updateStats();
 }
 
@@ -300,6 +304,8 @@ function noteOn(midi, velocity = 0.7, fromScreen = false) {
   if (match) {
     match.hit = true;
     state.stats.hit++;
+    speedNote(match.start, performance.now());
+    state.lastPlayed = Math.max(state.lastPlayed, match.start);
     state.pressed.set(midi, { ok: true, hand: match.hand });
     const next = nextUnhitUserEvent();
     if (follow) {
@@ -536,12 +542,16 @@ function draw() {
 let osmd = null;
 let cursorPos = null; // { m: measure index, s: step within measure }
 
+// The cursor marks the music's position, or the note you just played if you
+// are ahead of it: a note played a little early still counts, and the cursor
+// should be on it as you play it, not when the music catches up.
 function syncCursor() {
   if (!osmd || !state.score) return;
+  const t = Math.max(state.time, state.lastPlayed);
   const stops = state.score.stops;
   let i = Math.max(0, state.stopIdx);
-  if (state.stopIdx < 0 || stops[i].start > state.time) i = 0;
-  while (i + 1 < stops.length && stops[i + 1].start <= state.time + 1e-6) i++;
+  if (state.stopIdx < 0 || stops[i].start > t) i = 0;
+  while (i + 1 < stops.length && stops[i + 1].start <= t + 1e-6) i++;
   if (i === state.stopIdx) return;
   state.stopIdx = i;
   moveCursorTo(stops[i].wm, stops[i].step);
@@ -573,6 +583,71 @@ function scrollScoreToCursor() {
   if (top < wrap.scrollTop + 10 || bottom > wrap.scrollTop + wrap.clientHeight - 10) {
     wrap.scrollTo({ top: Math.max(0, top - 30), behavior: "smooth" });
   }
+}
+
+// ----------------------------------------------------------- speed meter ----
+// How fast you're playing: the beats your correct notes cover against the time
+// you took, as a least-squares line through your last few notes so one uneven
+// note doesn't swing it. Compared with the tempo setting, not with the music's
+// position, so it means the same with or without Wait for me / Follow me.
+const SPEED_NOTES = 12;       // note positions used: 3 beats of sixteenths
+const SPEED_MIN_NOTES = 4;    // fewer than this and no reading is shown
+const SPEED_PAUSE_MS = 2000;  // a gap longer than this (and 4x the expected
+                              // time) is a stop, not slow playing: start again
+const SPEED_ON_TEMPO = 0.05;  // within 5% counts as on tempo
+const SPEED_RANGE = 0.3;      // the meter's ends: 30% slow and 30% fast
+const speed = { points: [] };
+
+function speedReset() {
+  speed.points = [];
+  showSpeed(null);
+}
+
+function speedNote(beat, ms) {
+  const pts = speed.points;
+  const last = pts[pts.length - 1];
+  // Both hands (or a chord) at the same moment: keep the first.
+  if (last && beat <= last.beat + 1e-6) return;
+  if (last) {
+    const expected = (beat - last.beat) * 60000 / state.bpm;
+    if (ms - last.ms > Math.max(SPEED_PAUSE_MS, 4 * expected)) pts.length = 0;
+  }
+  pts.push({ beat, ms });
+  if (pts.length > SPEED_NOTES) pts.shift();
+  showSpeed(pts.length >= SPEED_MIN_NOTES ? fitBpm(pts) : null);
+}
+
+// Slope of beat against time, in beats per minute.
+function fitBpm(pts) {
+  const n = pts.length;
+  const mt = pts.reduce((a, p) => a + p.ms, 0) / n;
+  const mb = pts.reduce((a, p) => a + p.beat, 0) / n;
+  let num = 0, den = 0;
+  for (const p of pts) {
+    num += (p.ms - mt) * (p.beat - mb);
+    den += (p.ms - mt) ** 2;
+  }
+  return den > 0 ? (num / den) * 60000 : null;
+}
+
+function showSpeed(bpm) {
+  ui.speed.hidden = state.hands.size === 0;
+  if (bpm == null || !Number.isFinite(bpm) || bpm <= 0) {
+    ui.speedValue.textContent = "–";
+    ui.speedNeedle.hidden = true;
+    ui.speedVerdict.textContent = "";
+    ui.speed.dataset.verdict = "";
+    return;
+  }
+  const ratio = bpm / state.bpm - 1;
+  const pct = Math.round(Math.abs(ratio) * 100);
+  const verdict = Math.abs(ratio) <= SPEED_ON_TEMPO ? "on" : ratio > 0 ? "fast" : "slow";
+  ui.speedValue.textContent = String(Math.round(bpm));
+  ui.speedVerdict.textContent = verdict === "on" ? "on tempo" : `${pct}% ${verdict}`;
+  ui.speed.dataset.verdict = verdict;
+  const pos = Math.max(-1, Math.min(1, ratio / SPEED_RANGE));
+  ui.speedNeedle.style.left = `${50 + pos * 50}%`;
+  ui.speedNeedle.hidden = false;
 }
 
 // ---------------------------------------------------------------- setup ----
