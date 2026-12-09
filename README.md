@@ -34,6 +34,11 @@ python3 -m http.server 8000
 
 then open http://localhost:8000.
 
+## License
+
+- **Code** (`index.html`, `player/`, `make_hanon01.py`): [MIT](LICENSE).
+- **Scores** (`scores/`): [CC0 1.0](scores/LICENSE). The MusicXML files are dedicated to the public domain, like the music they encode, so you can use them for anything without conditions.
+
 ## Credits
 
 - Exercises by Charles-Louis Hanon (1873), in the public domain.
