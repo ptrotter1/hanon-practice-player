@@ -9,7 +9,7 @@
   <part id="P1">
     <measure number="1">
       <attributes><divisions>4</divisions><key><fifths>0</fifths></key><time><beats>2</beats><beat-type>4</beat-type></time><staves>2</staves><clef number="1"><sign>G</sign><line>2</line></clef><clef number="2"><sign>F</sign><line>4</line></clef></attributes>
-      <sound tempo="60"/>
+      <direction placement="above"><direction-type><words>(M.M. ♩ = 60 to 108.)</words></direction-type><staff>1</staff><sound tempo="60"/></direction>
       <direction placement="above"><direction-type><words>(1)</words></direction-type><staff>1</staff></direction>
       <note><pitch><step>C</step><octave>3</octave></pitch><duration>1</duration><voice>1</voice><type>16th</type><stem>up</stem><staff>2</staff><beam number="1">begin</beam><beam number="2">begin</beam><notations><technical><fingering placement="above">1</fingering></technical></notations></note>
       <note><pitch><step>E</step><octave>3</octave></pitch><duration>1</duration><voice>1</voice><type>16th</type><stem>up</stem><staff>2</staff><beam number="1">continue</beam><beam number="2">continue</beam><notations><technical><fingering placement="above">2</fingering></technical></notations></note>

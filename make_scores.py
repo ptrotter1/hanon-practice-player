@@ -86,7 +86,6 @@ TEMPO_MARK = ('      <direction placement="above"><direction-type>'
               # Playback starts at the lower tempo.
               f"<words>(M.M. ♩ = {BPM} to 108.)</words>"
               f'</direction-type><staff>1</staff><sound tempo="{BPM}"/></direction>')
-TEMPO_SOUND = f'      <sound tempo="{BPM}"/>'   # no printed mark: playback tempo only
 MF = ('      <direction placement="above"><direction-type>'
       "<dynamics><mf/></dynamics></direction-type>"
       '<staff>2</staff><sound dynamics="88.89"/></direction>')
@@ -140,7 +139,9 @@ EXERCISES = [
         "below": {"R": set(span(7, 11)) | set(span(18, 22)),
                   "L": set(span(1, 6)) | set(span(23, 29))},
         "rh_staff": rh_staff_switch(m6_bass_notes=2, m23_treble_notes=2),
-        "first": [TEMPO_SOUND, FOOTNOTE_1],
+        # The book prints the metronome mark only at No. 1; repeated here as
+        # the Part I text says each exercise has it. See exercises.json.
+        "first": [TEMPO_MARK, FOOTNOTE_1],
         "words": {15: [FOOTNOTE_1]},
         "final": {},
     },

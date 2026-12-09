@@ -1,12 +1,11 @@
 // Hanon practice player: score (OpenSheetMusicDisplay) on top, falling notes
 // with finger numbers, an on-screen keyboard, MIDI keyboard input, and a
 // "wait for me" practice mode.
-import { parseMusicXML } from "./musicxml.js";
+import { parseMusicXML } from "./musicxml.js?v=2";   // ?v=: see index.html
 
 // The exercise list and the book's text for each part and exercise.
 const CATALOGUE_FILE = "scores/exercises.json";
 let EXERCISES = [];         // flattened from the catalogue, in book order
-const ABOUT_OPEN_KEY = "hanon.aboutOpen";
 
 const HAND_COLOR = { R: "#43b047", L: "#3d8bd9" };
 const HAND_NAME = { R: "right hand", L: "left hand" };
@@ -28,7 +27,7 @@ const ui = {
   stats: $("stats"), score: $("score"), scoreWrap: $("score-wrap"), canvas: $("roll"),
   message: $("message"), title: $("title"), splitter: $("splitter"),
   tempoMarks: $("tempo-marks"), tempoBook: $("tempo-book"),
-  scoreText: $("score-text"), scoreNotes: $("score-notes"), about: $("about"), aboutSummary: $("about-summary"), aboutBody: $("about-body"),
+  scoreText: $("score-text"), scoreNotes: $("score-notes"), scoreEditorial: $("score-editorial"),
   notice: $("notice"), noticeConnect: $("notice-connect"), noticePlay: $("notice-play"),
   speedOn: $("speed-on"), speed: $("speed"), speedValue: $("speed-value"), speedNeedle: $("speed-needle"), speedVerdict: $("speed-verdict"),
 };
@@ -135,7 +134,6 @@ function requestPlay() {
   if (keyboardCount === 0 && sessionStorage.getItem(WARNED_KEY) !== "1") {
     sessionStorage.setItem(WARNED_KEY, "1");
     ui.notice.hidden = false;
-    fitAbout();
     return;
   }
   play();
@@ -147,7 +145,6 @@ function togglePlay() {
 
 function play() {
   ui.notice.hidden = true;
-  fitAbout();
   ensureAudio();
   if (state.finished) seek(startBeat());
   state.playing = true;
@@ -359,7 +356,7 @@ async function connectMidi() {
         if (input.state === "connected") names.push(input.name);
       }
       keyboardCount = names.length;
-      if (keyboardCount) { ui.notice.hidden = true; fitAbout(); }
+      if (keyboardCount) ui.notice.hidden = true;
       ui.midiStatus.textContent = names.length ? "MIDI: " + names.join(", ") : "No MIDI keyboard found.";
     };
     access.onstatechange = attach;
@@ -847,7 +844,7 @@ async function loadExercise(ex) {
   ui.from.max = score.written.length;
   const from = Number(saved.from);
   ui.from.value = Number.isInteger(from) && from >= 1 && from <= score.written.length ? from : 1;
-  showAbout(ex);
+  showExerciseText(ex);
 
   if (window.opensheetmusicdisplay) {
     if (!osmd) {
@@ -920,20 +917,8 @@ function setupSplitter() {
   });
   // Keep a saved height sensible when the window gets smaller.
   window.addEventListener("resize", () => {
-    fitAbout();
     if (ui.scoreWrap.style.flexBasis) setScoreHeight(ui.scoreWrap.offsetHeight, false);
   });
-}
-
-// The About text scrolls in a box no taller than the room left once the score
-// and the keyboard have their minimum heights (at most 30% of the window), so
-// opening it never pushes the keyboard off the bottom of the screen.
-function fitAbout() {
-  if (!ui.about.open) return;
-  const css = (el) => parseFloat(getComputedStyle(el).minHeight) || 0;
-  const rest = document.querySelector("header").offsetHeight - ui.aboutBody.offsetHeight;
-  const room = window.innerHeight - rest - ui.splitter.offsetHeight - css(ui.scoreWrap) - css(ui.canvas);
-  ui.aboutBody.style.maxHeight = Math.max(48, Math.min(room, window.innerHeight * 0.3)) + "px";
 }
 
 async function loadCatalogue() {
@@ -975,8 +960,8 @@ function richText(tag, text, className) {
 // The book prints each exercise's heading and instructions above its music,
 // its footnotes at the foot of the page, and the advice and footnotes for the
 // whole part only with the part's first exercise. The score panel shows them
-// the same way; the About panel has the rest.
-function showScoreText(ex) {
+// the same way, with any editor's notes of ours set apart below.
+function showExerciseText(ex) {
   const part = ex.part;
   const first = part.exercises[0]?.id === ex.id;
   const el = ui.scoreText;
@@ -993,38 +978,13 @@ function showScoreText(ex) {
   const notes = [...(ex.notes || []), ...(first ? part.notes || [] : [])];
   ui.scoreNotes.replaceChildren(...notes.map((t) => richText("p", t)));
   ui.scoreNotes.hidden = notes.length === 0;
-}
 
-function showAbout(ex) {
-  const part = ex.part;
-  const first = part.exercises[0]?.id === ex.id;
-  showScoreText(ex);
-  const body = ui.aboutBody;
-  body.replaceChildren();
-  body.append(richText("h2", part.title));
-  if (part.subtitle) body.append(richText("p", part.subtitle, "subtitle"));
-  // Already above the music for the part's first exercise.
-  if (!first) for (const t of part.text || []) body.append(richText("p", t));
-  // The part's footnotes are below the music of its first exercise.
-  const notes = first ? [] : part.notes || [];
-  if (notes.length) {
-    const foot = document.createElement("div");
-    foot.className = "notes";
-    for (const t of notes) foot.append(richText("p", t));
-    body.append(foot);
-  }
   // Suggestions of ours, not the book's: set apart and labelled as such.
-  if (ex.editorial?.length) {
-    const ed = document.createElement("div");
-    ed.className = "editorial";
-    ed.append(richText("h4", "Editor's notes (not in the book)"));
-    for (const t of ex.editorial) ed.append(richText("p", t));
-    body.append(ed);
-  }
-  const tempo = ex.tempo ? ` · M.M. ♩ = ${ex.tempo[0]} to ${ex.tempo[1]}` : "";
-  ui.aboutSummary.textContent = `About ${ex.label} — ${part.title}${tempo}`;
-  ui.about.hidden = false;
-  fitAbout();
+  const ed = ex.editorial || [];
+  ui.scoreEditorial.replaceChildren(
+    ...(ed.length ? [richText("h4", "Editor's notes (not in the book)")] : []),
+    ...ed.map((t) => richText("p", t)));
+  ui.scoreEditorial.hidden = ed.length === 0;
 
   // The book's double metronome mark: start at the first, work up to the second.
   ui.tempoMarks.replaceChildren(...(ex.tempo || []).map((v) => new Option(String(v), String(v))));
@@ -1067,11 +1027,7 @@ function restoreSettings() {
 
 async function init() {
   setupSplitter();
-  ui.about.open = localStorage.getItem(ABOUT_OPEN_KEY) === "1";
-  ui.about.addEventListener("toggle", () => {
-    localStorage.setItem(ABOUT_OPEN_KEY, ui.about.open ? "1" : "0");
-    fitAbout();
-  });
+  localStorage.removeItem("hanon.aboutOpen");   // the old About panel's open state
   try {
     await loadCatalogue();
   } catch (err) {

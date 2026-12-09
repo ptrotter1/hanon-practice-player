@@ -5,7 +5,10 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Hanon practice player</title>
   <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'><rect width='16' height='16' rx='3' fill='%23f5a623'/><rect x='3' y='3' width='3' height='10' fill='%23fff'/><rect x='7' y='3' width='3' height='10' fill='%23fff'/><rect x='11' y='3' width='2' height='10' fill='%23fff'/></svg>">
-  <link rel="stylesheet" href="player/style.css">
+  <!-- ?v= makes browsers fetch the new files after a change instead of a cached
+       copy that no longer matches this page. Bump it, here and in app.js's
+       import, whenever anything in player/ changes. -->
+  <link rel="stylesheet" href="player/style.css?v=2">
   <script src="https://cdn.jsdelivr.net/npm/opensheetmusicdisplay@3.0.0/build/opensheetmusicdisplay.min.js"
           integrity="sha384-BvGELjnvuscwJK84Xwt8yzm5PQJJNINcqI9zCpdZAnNrd8L9OAJISKpw3Vtw5nf6"
           crossorigin="anonymous"></script>
@@ -46,10 +49,6 @@
       <button id="notice-connect" class="primary">Connect MIDI keyboard</button>
       <button id="notice-play">Play anyway</button>
     </div>
-    <details id="about" hidden>
-      <summary id="about-summary">About this exercise</summary>
-      <div id="about-body"></div>
-    </details>
   </header>
   <div id="score-wrap">
     <!-- Floats over the score's top-right corner and stays there as it scrolls. -->
@@ -65,10 +64,11 @@
     <div id="score"></div>
     <!-- Its footnotes, below the music as at the foot of the book's page. -->
     <div id="score-notes" hidden></div>
+    <div id="score-editorial" hidden></div>
   </div>
   <div id="splitter" role="separator" aria-orientation="horizontal" aria-label="Resize the score"
        tabindex="0" title="Drag to resize the score (double-click to reset)"></div>
   <canvas id="roll"></canvas>
-  <script type="module" src="player/app.js"></script>
+  <script type="module" src="player/app.js?v=2"></script>
 </body>
 </html>

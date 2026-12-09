@@ -105,24 +105,6 @@ button.primary:hover { filter: brightness(1.08); }
   touch-action: none;
 }
 
-/* The book's text for the current exercise, under the controls. */
-#about { margin-top: 4px; border-top: 1px solid #3a3f48; padding-top: 4px; }
-#about summary { cursor: pointer; color: var(--text); font-weight: 600; padding: 2px 0; }
-#about summary:hover { color: var(--accent); }
-#about-body {
-  max-height: 30vh;          /* never crowd out the score and keyboard */
-  overflow-y: auto;
-  padding: 2px 0 6px;
-  font-family: Georgia, "Times New Roman", serif;
-  font-size: 16px;
-  line-height: 1.55;
-  color: var(--text);
-}
-#about-body h2 { font-size: 18px; margin: 6px 0 0; }
-#about-body h3 { font-size: 16px; margin: 10px 0 2px; }
-#about-body p { margin: 4px 0; }
-#about-body .subtitle { font-style: italic; color: var(--muted); }
-#about-body .notes { margin-top: 10px; padding-top: 6px; border-top: 1px solid #3a3f48; font-size: 14px; color: var(--muted); }
 #tempo-book { color: var(--muted); font-size: 13px; }
 
 /* "No MIDI keyboard" warning, shown the first time Play is pressed without one. */
@@ -195,8 +177,6 @@ button.primary:hover { filter: brightness(1.08); }
 #speed[data-verdict="on"] #speed-verdict { color: #1b6e27; }
 #speed[data-verdict="fast"] #speed-verdict { color: #9a4f00; }
 #speed[data-verdict="slow"] #speed-verdict { color: #1f5ea8; }
-#about-body .editorial { margin-top: 10px; padding: 6px 10px; border-left: 3px solid var(--accent); background: rgba(245, 166, 35, 0.08); font-family: system-ui, -apple-system, "Segoe UI", sans-serif; font-size: 14px; }
-#about-body .editorial h4 { margin: 0 0 2px; font-size: 13px; color: var(--accent); }
 
 /* A note the book prints in the margin beside a bar, set by placeMarginNotes(). */
 .margin-note {
@@ -239,3 +219,18 @@ button.primary:hover { filter: brightness(1.08); }
 }
 #score-notes[hidden] { display: none; }
 #score-notes p { margin: 0; text-indent: 2em; text-align: justify; hyphens: auto; -webkit-hyphens: auto; }
+
+/* Editor's notes, ours and not the book's: set apart from the book's text. */
+#score-editorial {
+  margin: 0 35px 18px;
+  padding: 6px 10px;
+  border-left: 3px solid #c98512;
+  background: rgba(245, 166, 35, 0.12);
+  color: #222;
+  font-family: system-ui, -apple-system, "Segoe UI", sans-serif;
+  font-size: 13px;
+  line-height: 1.4;
+}
+#score-editorial[hidden] { display: none; }
+#score-editorial h4 { margin: 0 0 2px; font-size: 12px; color: #8a5a00; }
+#score-editorial p { margin: 2px 0; }
