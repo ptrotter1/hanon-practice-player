@@ -49,27 +49,34 @@ def span(a, b):
 
 # ---- the exercises, as printed --------------------------------------------
 # Part I, Nos. 1-20 share a shape: 2/4 in sixteenths; measures 1-14 climb a
-# step at a time from C, 15-29 come down a step at a time from G, a repeat,
-# then a final half-note C. Each measure is one 8-note figure, given as
-# diatonic steps from the measure's first note ("up" for 1-14, "down" for
-# 15-29).
-#   fingers:  {hand: {measure: [finger for note 1, note 2, ...]}}
-#   below:    {hand: measures whose finger numbers are printed below the notes}
-#   rh_staff: {measure: staff per note} where the right hand isn't simply on
-#             the treble staff (2 = bass staff)
-#   first:    directions at the start of measure 1, in order
-#   words:    {measure: [direction, ...]} elsewhere
-#   final:    the final measure's margin note and editorial fingering, if any
-RH_BASS = {m: [2] * 8 for m in list(span(1, 5)) + list(span(24, 29))}
+# step at a time from C, then the hands come down a step at a time (No. 1 for
+# 15 measures, the others for 14), a repeat, and a final half-note C. Each
+# measure is one 8-note figure, given as diatonic steps from the measure's
+# first note: "up" for the climb, "down" for the descent.
+#   down_top:   steps from C up to the descent's first note (default 18, G)
+#   down_count: measures in the descent (default 14)
+#   fingers:    {hand: {measure: [finger for note 1, note 2, ...]}}, _ = none
+#   below:      {hand: measures whose finger numbers are printed below the notes}
+#   rh_staff:   {measure: staff per note} where the right hand isn't simply on
+#               the treble staff (2 = bass staff)
+#   first:      directions at the start of measure 1, in order
+#   words:      {measure: [direction, ...]} elsewhere
+#   final:      the final measure's margin note and editorial fingering, if any
+_ = None
 
 
-def rh_staff_switch(m6_bass_notes, m23_treble_notes):
-    """Right hand on the bass staff in 1-5 and 24-29, and in measures 6 and
-    23 the notes before (or after) it moves between the staves."""
-    staves = dict(RH_BASS)
-    staves[6] = [2] * m6_bass_notes + [1] * (8 - m6_bass_notes)
-    staves[23] = [1] * m23_treble_notes + [2] * (8 - m23_treble_notes)
+def rh_staves(bass, mixed):
+    """Right hand on the bass staff for the measures in `bass`; in `mixed`,
+    each measure's notes as a string, b = bass staff and t = treble."""
+    assert all(len(s) == 8 for s in mixed.values()), mixed
+    staves = {m: [2] * 8 for m in bass}
+    staves.update({m: [2 if c == "b" else 1 for c in s] for m, s in mixed.items()})
     return staves
+
+
+def spans(*pairs):
+    """The measures in several ranges, e.g. spans((7, 11), (18, 23))."""
+    return {m for a, b in pairs for m in range(a, b + 1)}
 
 
 def words(text, placement, staff, italic=True):
@@ -79,17 +86,23 @@ def words(text, placement, staff, italic=True):
             f"<staff>{staff}</staff></direction>")
 
 
+def marker(n, placement="above", staff=1):
+    """A reference mark the book prints in the music, like "(1)"."""
+    return words(f"({n})", placement, staff, italic=False)
+
+
 TEMPO_MARK = ('      <direction placement="above"><direction-type>'
               # The book's double metronome mark, "(M.M. quarter = 60 to 108.)".
               # Written as text: a <metronome> mark can't hold a range, and the
               # score library drops everything after the first number.
               # Playback starts at the lower tempo.
+              # The book prints it only at No. 1; repeated at the others, as
+              # the Part I text says each exercise has it.
               f"<words>(M.M. ♩ = {BPM} to 108.)</words>"
               f'</direction-type><staff>1</staff><sound tempo="{BPM}"/></direction>')
 MF = ('      <direction placement="above"><direction-type>'
       "<dynamics><mf/></dynamics></direction-type>"
       '<staff>2</staff><sound dynamics="88.89"/></direction>')
-FOOTNOTE_1 = words("(1)", "above", 1, italic=False)   # marker for the page's footnote (1)
 
 UP5, DOWN5 = [1, 2, 3, 4, 5], [5, 4, 3, 2, 1]
 
@@ -98,15 +111,15 @@ EXERCISES = [
         "number": 1,
         "up": [0, 2, 3, 4, 5, 4, 3, 2],          # C E F G A G F E
         "down": [0, -2, -3, -4, -5, -4, -3, -2],  # G E D C B C D E
+        "down_count": 15,
         "fingers": {
             "R": {1: UP5, 2: UP5, **each(span(3, 11), [1, 2]),
                   15: DOWN5, **each(span(16, 29), [5, 4])},
             "L": {1: DOWN5, 2: DOWN5, **each(span(3, 11), [5, 4]),
                   15: UP5, **each(span(16, 29), [1, 2])},
         },
-        "below": {"R": set(span(7, 11)) | set(span(18, 23)),
-                  "L": set(span(1, 6)) | set(span(24, 29))},
-        "rh_staff": rh_staff_switch(m6_bass_notes=2, m23_treble_notes=3),
+        "below": {"R": spans((7, 11), (18, 23)), "L": spans((1, 6), (24, 29))},
+        "rh_staff": rh_staves(spans((1, 5), (24, 29)), {6: "bbtttttt", 23: "tttbbbbb"}),
         "first": [TEMPO_MARK, MF, words("ascending", "below", 1)],
         "words": {15: [words("descending", "above", 1)]},
         "final": {
@@ -130,20 +143,155 @@ EXERCISES = [
             "R": {1: [1, 2, 5, 4, 3, 4, 3, 2], 2: [1, 2, 5], 3: [1, 2, 5],
                   **each(span(4, 14), [1, 2]),
                   15: [5, 2, 1, 2, 3, 2, 3, 4], **each(span(16, 23), [5, 2, 1]),
-                  **each(span(24, 29), [5, 2])},
+                  **each(span(24, 28), [5, 2])},
             "L": {1: [5, 3, 1, 2, 3, 2, 3, 4], **each(span(2, 4), [5, 3, 1]),
                   **each(span(5, 14), [5, 3]),
                   15: [1, 3, 5, 4, 3, 4, 3, 2], **each(span(16, 23), [1, 3, 5]),
-                  **each(span(24, 29), [1, 3])},
+                  **each(span(24, 28), [1, 3])},
         },
-        "below": {"R": set(span(7, 11)) | set(span(18, 22)),
-                  "L": set(span(1, 6)) | set(span(23, 29))},
-        "rh_staff": rh_staff_switch(m6_bass_notes=2, m23_treble_notes=2),
-        # The book prints the metronome mark only at No. 1; repeated here as
-        # the Part I text says each exercise has it. See exercises.json.
-        "first": [TEMPO_MARK, FOOTNOTE_1],
-        "words": {15: [FOOTNOTE_1]},
-        "final": {},
+        "below": {"R": spans((7, 11), (18, 22)), "L": spans((1, 6), (23, 28))},
+        "rh_staff": rh_staves(spans((1, 5), (24, 28)), {6: "bbtttttt", 23: "ttbbbbbb"}),
+        "first": [TEMPO_MARK, marker(1)],
+        "words": {15: [marker(1)]},
+    },
+    {   # Book p. 4.
+        "number": 3,
+        "up": [0, 2, 5, 4, 3, 2, 3, 4],          # C E A G F E F G
+        "down": [0, -3, -5, -4, -3, -2, -3, -4],  # G D B C D E D C
+        "fingers": {
+            "R": {1: [1, 2, 5, 4, 3, 2, 3, 4], 2: [1, 2, 5, 4, 3, 2],
+                  **each(span(3, 8), [1, 2, 5]), **each(span(9, 14), [1, 2]),
+                  15: [5, 2, 1, 2, 3, 4, 3, 2], **each(span(16, 20), [5, 2, 1]),
+                  **each(span(21, 28), [5, 2])},
+            "L": {1: [5, 3, 1, 2, 3, 4, 3, 2], 2: [5, 3, 1, 2, 3, 4],
+                  **each(span(3, 8), [5, 3, 1]), **each(span(9, 14), [5, 3]),
+                  15: [1, 3, 5, 4, 3, 2, 3, 4], **each(span(16, 19), [1, 3, 5]),
+                  **each(span(20, 28), [1, 3])},
+        },
+        "below": {"R": spans((7, 11), (18, 23)), "L": spans((1, 6), (23, 28))},
+        "rh_staff": rh_staves(spans((1, 5), (24, 28)), {6: "bbtttttt", 23: "ttbbbbbb"}),
+        "first": [TEMPO_MARK],
+    },
+    {   # Book p. 5. The "(1)" in the text points to the (1) marks in measures 1 and 15.
+        "number": 4,
+        "up": [0, 1, 0, 2, 5, 4, 3, 2],          # C D C E A G F E
+        "down": [0, -1, 0, -3, -5, -4, -3, -2],   # G F G D B C D E
+        "fingers": {
+            "R": {1: [1, 2, 1, 2, 5], 2: [1, 2, _, 2, 5], **each(span(3, 14), [1]),
+                  **each(span(15, 16), [5, 4, 5, 2, 1]), **each(span(17, 28), [5])},
+            "L": {**each(span(1, 2), [5, 4, 5, 3, 1]), **each(span(3, 14), [5]),
+                  **each(span(15, 16), [1, 2, 1, 3, 5]), **each(span(17, 28), [1])},
+        },
+        "below": {"R": spans((7, 11), (20, 23)), "L": spans((1, 6), (24, 28))},
+        "rh_staff": rh_staves(spans((1, 5), (24, 28)), {6: "bbbbtttt", 23: "ttttbbbb"}),
+        "first": [TEMPO_MARK, marker(1, "below", 2)],
+        "words": {15: [marker(1)]},
+    },
+    {   # Book p. 6. Footnote (1) is marked at measure 1.
+        "number": 5,
+        "up": [0, 5, 4, 5, 3, 4, 2, 3],          # C A G A F G E F
+        "down": [0, 1, 0, 2, 1, 3, 2, 4],         # C D C E D F E G, from C down
+        "down_top": 14,
+        "fingers": {
+            "R": {**each(span(1, 2), [1, 5, 4, 5, 3, 4, 2, 3]), **each(span(3, 14), [1]),
+                  **each(span(15, 16), [1, 2, 1, 3, 2, 4, 3, 5]), **each(span(17, 28), [1])},
+            "L": {**each(span(1, 2), [5, 1, 2, 1, 3, 2, 4, 3]), **each(span(3, 14), [5]),
+                  **each(span(15, 16), [5, 4, 5, 3, 4, 2, 3, 1]), **each(span(17, 28), [5])},
+        },
+        "below": {"R": spans((7, 11), (18, 23)), "L": spans((1, 6), (24, 28))},
+        "rh_staff": rh_staves(spans((1, 5), (24, 28)), {6: "bttttttt"}),
+        "first": [TEMPO_MARK, marker(1, "above", 2)],
+    },
+    {   # Book p. 7.
+        "number": 6,
+        "up": [0, 5, 4, 5, 3, 5, 2, 5],          # C A G A F A E A
+        "down": [0, -5, -4, -5, -3, -5, -2, -5],  # G B C B D B E B
+        "fingers": {
+            "R": {**each(span(1, 2), [1, 5, 4, 5, 3, 5, 2, 5]), **each(span(3, 14), [1]),
+                  **each(span(15, 16), [5, 1, 2, 1, 3, 1, 4, 1]), 17: [5, 1],
+                  **each(span(18, 28), [_, 1])},
+            "L": {**each(span(1, 2), [5, 1, 2, 1, 3, 1, 4, 1]), **each(span(3, 14), [5]),
+                  **each(span(15, 16), [1, 5, 4, 5, 3, 5, 2, 5]), 17: [1, 5],
+                  **each(span(18, 28), [_, 5])},
+        },
+        "below": {"R": spans((7, 11), (18, 22)), "L": spans((1, 6), (23, 28))},
+        "rh_staff": rh_staves(spans((1, 4), (25, 28)),
+                              {5: "bttttttt", 6: "bttttttt", 23: "tbbbbbbb", 24: "tbbbbbbb"}),
+        "first": [TEMPO_MARK],
+    },
+    {   # Book p. 8.
+        "number": 7,
+        "up": [0, 2, 1, 3, 2, 4, 3, 2],          # C E D F E G F E
+        "down": [0, -2, -1, -3, -2, -4, -3, -2],  # G E F D E C D E
+        "fingers": {
+            "R": {**each(span(1, 2), [1, 3, 2, 4, 3, 5, 4, 3]),
+                  **each(span(3, 7), [1, _, _, _, _, _, 4]),
+                  **each(span(8, 9), [1, _, _, _, _, _, 4, 3]),
+                  **each(span(10, 13), [1, _, _, _, _, _, 4]),
+                  14: [1, _, _, _, _, _, 3],
+                  15: [5, 3, 4, 2, 3, 1, 3, 4],
+                  **each(span(16, 28), [5, _, _, _, _, _, 3])},
+            "L": {**each(span(1, 2), [5, 3, 4, 2, 3, 1, 3, 4]),
+                  **each(span(3, 7), [5, _, _, _, _, _, 3]),
+                  **each(span(8, 9), [5, _, _, _, _, _, 3, 4]),
+                  **each(span(10, 14), [5, _, _, _, _, _, 3]),
+                  15: [1, 3, 2, 4, 3, 5, 4, 3],
+                  16: [1, _, _, _, _, 5, 4],
+                  **each(span(17, 27), [1]),
+                  28: [1, _, _, _, _, _, 3]},
+        },
+        "below": {"R": spans((8, 11), (18, 23)), "L": spans((1, 7), (24, 28))},
+        "rh_staff": rh_staves(spans((1, 6), (25, 28)), {7: "bttttttt", 24: "tttttbbb"}),
+        "first": [TEMPO_MARK],
+    },
+    {   # Book p. 9.
+        "number": 8,
+        "up": [0, 2, 4, 5, 3, 4, 2, 3],          # C E G A F G E F
+        "down": [0, -2, -4, -5, -3, -4, -2, -3],  # G E C B D C E D
+        "fingers": {
+            "R": {1: [1, 2, 4, 5, 3, 4, 2, 3], 2: [1, 2, 4, 5, 3],
+                  **each(span(3, 10), [1, 2, 4]), **each(span(11, 14), [1]),
+                  **each(span(15, 16), [5, 4, 2, 1, 3, 2, 4, 3]),
+                  **each(span(17, 18), [5, 4, 2, 1]), **each(span(19, 28), [5])},
+            "L": {1: [5, 4, 2, 1, 3, 2, 4, 3], 2: [5, 4, 2, 1, 3],
+                  **each(span(3, 10), [5, 4, 2]), **each(span(11, 14), [5]),
+                  **each(span(15, 16), [1, 2, 4, 5, 3, 4, 2, 3]),
+                  **each(span(17, 18), [1, 2, 4, 5]), **each(span(19, 28), [1])},
+        },
+        "below": {"R": spans((8, 11), (18, 22)), "L": spans((1, 7), (23, 28))},
+        "rh_staff": rh_staves(spans((1, 5), (24, 28)), {6: "bbtttttt", 23: "ttbbbbbb"}),
+        "first": [TEMPO_MARK],
+    },
+    {   # Book p. 10.
+        "number": 9,
+        "up": [0, 2, 3, 2, 4, 3, 5, 4],          # C E F E G F A G
+        "down": [0, -2, -3, -2, -4, -3, -5, -4],  # G E D E C D B C
+        "fingers": {
+            "R": {**each(span(1, 2), [1, 2, 3, 2, 4, 3, 5, 4]), **each(span(3, 14), [1, 2]),
+                  **each(span(15, 16), [5, 4, 3, 4, 2, 3, 1, 2]), **each(span(17, 28), [5, 4])},
+            "L": {**each(span(1, 2), [5, 4, 3, 4, 2, 3, 1, 2]), **each(span(3, 14), [5, 4]),
+                  **each(span(15, 16), [1, 2, 3, 2, 4, 3, 5, 4]), **each(span(17, 28), [1, 2])},
+        },
+        "below": {"R": spans((7, 11), (18, 24)), "L": spans((1, 6), (23, 28))},
+        "rh_staff": rh_staves(spans((1, 5), (25, 28)), {6: "bbbbtttt", 24: "ttttbbbb"}),
+        "first": [TEMPO_MARK],
+    },
+    {   # Book p. 11. The "(1)" and "(2)" in the text point to the marks in
+        # measures 1 and 15.
+        "number": 10,
+        "up": [0, 5, 4, 3, 2, 3, 2, 3],          # C A G F E F E F
+        "down": [0, -5, -4, -3, -2, -3, -2, -3],  # G B C D E D E D
+        "fingers": {
+            "R": {**each(span(1, 2), [1, 5, 4, 3, 2, 3, 2, 3]), **each(span(3, 14), [1, 5]),
+                  **each(span(15, 28), [5, 1])},
+            "L": {**each(span(1, 2), [5, 1, 2, 3, 4, 3, 4, 3]), **each(span(3, 14), [5, 1]),
+                  **each(span(15, 28), [1, 5])},
+        },
+        "below": {"R": spans((8, 11), (18, 22)), "L": spans((1, 7), (23, 28))},
+        "rh_staff": rh_staves(spans((1, 5), (25, 28)),
+                              {6: "bttttttt", 7: "bttttttt", 23: "tbbbbbbb", 24: "tbbbbbbb"}),
+        "first": [TEMPO_MARK, marker(1, "below", 2)],
+        "words": {15: [marker(2)]},
     },
 ]
 
@@ -152,10 +300,10 @@ EXERCISES = [
 # One piano part on a grand staff: treble staff 1, bass staff 2. Right hand is
 # voice 1 (stems up), left hand voice 5 (stems down, on the bass staff).
 def body(ex, start):
-    """Measures 1-29 for one hand (lists of diatonic steps)."""
+    """The measures before the final note, for one hand (lists of diatonic steps)."""
     measures = [[start + k + o for o in ex["up"]] for k in range(14)]       # C .. B up
-    top = start + 13 + 5                                                   # G
-    measures += [[top - k + o for o in ex["down"]] for k in range(15)]     # G .. G down
+    top = start + ex.get("down_top", 18)
+    measures += [[top - k + o for o in ex["down"]] for k in range(ex.get("down_count", 14))]
     return measures
 
 
@@ -192,7 +340,7 @@ def part_xml(ex):
                        '<clef number="2"><sign>F</sign><line>4</line></clef>'
                        "</attributes>")
             out.extend(ex["first"])
-        out.extend(ex["words"].get(m, []))
+        out.extend(ex.get("words", {}).get(m, []))
         f = fr.get(m, [])
         staves = ex["rh_staff"].get(m, [1] * 8)
         for i, s in enumerate(rh[m - 1]):
@@ -209,7 +357,7 @@ def part_xml(ex):
         out.append("    </measure>")
 
     # Final measure, after the repeat: both hands' C as half notes on the bass staff.
-    final = ex["final"]
+    final = ex.get("final", {})
     out.append(f'    <measure number="{len(rh) + 1}">')
     if final.get("margin_note"):
         out.append('      <direction placement="above" id="margin-note-1"><direction-type>'
