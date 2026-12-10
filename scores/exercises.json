@@ -121,6 +121,186 @@
           "text": [
             "Preparation for the trill, for the 3rd and 4th fingers of the left hand in ascending (1); and for the 3rd and 4th of the right, descending (2)."
           ]
+        },
+        {
+          "id": "11",
+          "number": 11,
+          "file": "scores/Hanon-11.musicxml",
+          "tempo": [60, 108],
+          "fingers": "3-4-5",
+          "text": [
+            "Another preparation for the trill, for the 4th and 5th fingers."
+          ]
+        },
+        {
+          "id": "12",
+          "number": 12,
+          "file": "scores/Hanon-12.musicxml",
+          "tempo": [60, 108],
+          "text": [
+            "Extension of 1-5, and exercise for 3-4-5."
+          ]
+        },
+        {
+          "id": "13",
+          "number": 13,
+          "file": "scores/Hanon-13.musicxml",
+          "tempo": [60, 108],
+          "fingers": "3-4-5"
+        },
+        {
+          "id": "14",
+          "number": 14,
+          "file": "scores/Hanon-14.musicxml",
+          "tempo": [60, 108],
+          "fingers": "3-4",
+          "text": [
+            "Another preparation for the trill, for the 3rd and 4th fingers."
+          ]
+        },
+        {
+          "id": "15",
+          "number": 15,
+          "file": "scores/Hanon-15.musicxml",
+          "tempo": [60, 108],
+          "text": [
+            "Extension of **1-2**, and exercise for all **5** fingers."
+          ]
+        },
+        {
+          "id": "16",
+          "number": 16,
+          "file": "scores/Hanon-16.musicxml",
+          "tempo": [60, 108],
+          "text": [
+            "Extension of **3-5**, and exercise for **3-4-5**."
+          ]
+        },
+        {
+          "id": "17",
+          "number": 17,
+          "file": "scores/Hanon-17.musicxml",
+          "tempo": [60, 108],
+          "text": [
+            "Extension of **1-2**, **2-4**, **4-5**, and exercise for **3-4-5**."
+          ]
+        },
+        {
+          "id": "18",
+          "number": 18,
+          "file": "scores/Hanon-18.musicxml",
+          "tempo": [60, 108],
+          "fingers": "1-2-3-4-5"
+        },
+        {
+          "id": "19",
+          "number": 19,
+          "file": "scores/Hanon-19.musicxml",
+          "tempo": [60, 108],
+          "fingers": "1-2-3-4-5"
+        },
+        {
+          "id": "20",
+          "number": 20,
+          "file": "scores/Hanon-20.musicxml",
+          "tempo": [60, 108],
+          "text": [
+            "Extension of **2-4**, **4-5**, and exercise for **2-3-4**."
+          ]
+        }
+      ],
+      "end": {
+        "heading": "End of Part I.",
+        "text": [
+          "After having mastered this First Part, play it through once or twice daily for some time before commencing the study of the Second (“transcendent”) Part; by so doing, one is sure to obtain every possible advantage that this work promises. Complete mastery of Part I gives the key to the difficulties found in Part II."
+        ]
+      }
+    },
+    {
+      "id": "II",
+      "title": "Part II",
+      "subtitle": "Transcendent Exercises for Preparing the Fingers for the Virtuoso Exercises.",
+      "notes": [
+        "Practise the exercises in Part II, like those in Part I, with the metronome at 60; similarly practise all the following exercises where the tempo is not indicated, and gradually increase the speed to 108. Wherever a different tempo is required, it will be indicated at the head of the exercise."
+      ],
+      "exercises": [
+        {
+          "id": "21",
+          "number": 21,
+          "file": "scores/Hanon-21.musicxml",
+          "tempo": [60, 108],
+          "text": [
+            "Observe, that the work done by the 3rd, 4th and 5th fingers of the left hand in the first beat of each measure **(A)** is repeated inversely by the same fingers of the right hand in the third beat of the same measure **(B)**."
+          ]
+        },
+        {
+          "id": "22",
+          "number": 22,
+          "file": "scores/Hanon-22.musicxml",
+          "tempo": [60, 108],
+          "text": [
+            "Same object as No. 21. (3-4-5)"
+          ],
+          "notes": [
+            "Practise the exercises of this Second Part as we directed for Part I (top of p. 4); thus, in playing through the exercises, stop only on the last notes on pp. **24, 29, 33, 37, 41, 44, 46,** and **49**."
+          ]
+        },
+        {
+          "id": "23",
+          "number": 23,
+          "file": "scores/Hanon-23.musicxml",
+          "tempo": [60, 108]
+        },
+        {
+          "id": "24",
+          "number": 24,
+          "file": "scores/Hanon-24.musicxml",
+          "tempo": [60, 108]
+        },
+        {
+          "id": "25",
+          "number": 25,
+          "file": "scores/Hanon-25.musicxml",
+          "tempo": [60, 108]
+        },
+        {
+          "id": "26",
+          "number": 26,
+          "file": "scores/Hanon-26.musicxml",
+          "tempo": [60, 108]
+        },
+        {
+          "id": "27",
+          "number": 27,
+          "file": "scores/Hanon-27.musicxml",
+          "tempo": [60, 108],
+          "text": [
+            "(1-2-3-4-5): Prepares the 4th and 5th fingers for the trill given further on."
+          ]
+        },
+        {
+          "id": "28",
+          "number": 28,
+          "file": "scores/Hanon-28.musicxml",
+          "tempo": [60, 108]
+        },
+        {
+          "id": "29",
+          "number": 29,
+          "file": "scores/Hanon-29.musicxml",
+          "tempo": [60, 108],
+          "text": [
+            "(1-2-3-4-5) Preparation for the Trill, for all five fingers."
+          ]
+        },
+        {
+          "id": "30",
+          "number": 30,
+          "file": "scores/Hanon-30.musicxml",
+          "tempo": [60, 108],
+          "text": [
+            "Trill alternating between **1-2** and **4-5**."
+          ]
         }
       ]
     }

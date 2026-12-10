@@ -204,6 +204,18 @@ button.primary:hover { filter: brightness(1.08); }
 #score-text p { margin: 0; text-indent: 2em; text-align: justify; hyphens: auto; -webkit-hyphens: auto; }
 #score-text p.fingers { text-indent: 0; text-align: center; }
 
+/* The book's closing words after a part's last exercise, below its music. */
+#score-end {
+  padding: 4px 35px 14px;
+  color: #111;
+  font-family: "Times New Roman", Times, serif;
+  font-size: 15px;
+  line-height: 1.35;
+}
+#score-end[hidden] { display: none; }
+#score-end h3 { margin: 0 0 4px; text-align: center; font-size: 17px; }
+#score-end p { margin: 0; text-indent: 2em; text-align: justify; hyphens: auto; -webkit-hyphens: auto; }
+
 /* Footnotes below the music, as at the foot of the book's page. */
 #score-notes {
   margin: 4px 35px 18px;

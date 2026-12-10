@@ -1,7 +1,7 @@
 // Hanon practice player: score (OpenSheetMusicDisplay) on top, falling notes
 // with finger numbers, an on-screen keyboard, MIDI keyboard input, and a
 // "wait for me" practice mode.
-import { parseMusicXML } from "./musicxml.js?v=2";   // ?v=: see index.html
+import { parseMusicXML } from "./musicxml.js?v=3";   // ?v=: see index.html
 
 // The exercise list and the book's text for each part and exercise.
 const CATALOGUE_FILE = "scores/exercises.json";
@@ -27,7 +27,7 @@ const ui = {
   stats: $("stats"), score: $("score"), scoreWrap: $("score-wrap"), canvas: $("roll"),
   message: $("message"), title: $("title"), splitter: $("splitter"),
   tempoMarks: $("tempo-marks"), tempoBook: $("tempo-book"),
-  scoreText: $("score-text"), scoreNotes: $("score-notes"), scoreEditorial: $("score-editorial"),
+  scoreText: $("score-text"), scoreEnd: $("score-end"), scoreNotes: $("score-notes"), scoreEditorial: $("score-editorial"),
   notice: $("notice"), noticeConnect: $("notice-connect"), noticePlay: $("notice-play"),
   speedOn: $("speed-on"), speed: $("speed"), speedValue: $("speed-value"), speedNeedle: $("speed-needle"), speedVerdict: $("speed-verdict"),
 };
@@ -956,7 +956,8 @@ function richText(tag, text, className) {
 }
 
 // The book's words for this exercise, in the book's order: the part heading,
-// the exercise's own text, the advice for the whole part, then footnotes.
+// the exercise's own text, the advice for the whole part, after the part's
+// last exercise its closing words, then footnotes.
 // The book prints each exercise's heading and instructions above its music,
 // its footnotes at the foot of the page, and the advice and footnotes for the
 // whole part only with the part's first exercise. The score panel shows them
@@ -974,6 +975,12 @@ function showExerciseText(ex) {
   if (ex.fingers && !ex.text?.length) el.append(richText("p", `(${ex.fingers})`));
   if (first) for (const t of part.text || []) el.append(richText("p", t));
   el.hidden = false;
+
+  // The words the book prints below the music of a part's last exercise.
+  const end = part.exercises.at(-1)?.id === ex.id ? part.end : null;
+  ui.scoreEnd.replaceChildren(...(end ? [richText("h3", end.heading),
+    ...(end.text || []).map((t) => richText("p", t))] : []));
+  ui.scoreEnd.hidden = !end;
 
   const notes = [...(ex.notes || []), ...(first ? part.notes || [] : [])];
   ui.scoreNotes.replaceChildren(...notes.map((t) => richText("p", t)));

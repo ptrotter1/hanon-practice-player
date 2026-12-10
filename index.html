@@ -8,7 +8,7 @@
   <!-- ?v= makes browsers fetch the new files after a change instead of a cached
        copy that no longer matches this page. Bump it, here and in app.js's
        import, whenever anything in player/ changes. -->
-  <link rel="stylesheet" href="player/style.css?v=2">
+  <link rel="stylesheet" href="player/style.css?v=3">
   <script src="https://cdn.jsdelivr.net/npm/opensheetmusicdisplay@3.0.0/build/opensheetmusicdisplay.min.js"
           integrity="sha384-BvGELjnvuscwJK84Xwt8yzm5PQJJNINcqI9zCpdZAnNrd8L9OAJISKpw3Vtw5nf6"
           crossorigin="anonymous"></script>
@@ -62,6 +62,8 @@
     <!-- The book's words for the exercise, printed above the music as in the book. -->
     <div id="score-text" hidden></div>
     <div id="score"></div>
+    <!-- What the book prints after a part's last exercise ("End of Part I."). -->
+    <div id="score-end" hidden></div>
     <!-- Its footnotes, below the music as at the foot of the book's page. -->
     <div id="score-notes" hidden></div>
     <div id="score-editorial" hidden></div>
@@ -69,6 +71,6 @@
   <div id="splitter" role="separator" aria-orientation="horizontal" aria-label="Resize the score"
        tabindex="0" title="Drag to resize the score (double-click to reset)"></div>
   <canvas id="roll"></canvas>
-  <script type="module" src="player/app.js?v=2"></script>
+  <script type="module" src="player/app.js?v=3"></script>
 </body>
 </html>
