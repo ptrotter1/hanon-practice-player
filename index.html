@@ -8,7 +8,7 @@
   <!-- ?v= makes browsers fetch the new files after a change instead of a cached
        copy that no longer matches this page. Bump it, here and in app.js's
        import, whenever anything in player/ changes. -->
-  <link rel="stylesheet" href="player/style.css?v=6">
+  <link rel="stylesheet" href="player/style.css?v=8">
   <script src="https://cdn.jsdelivr.net/npm/opensheetmusicdisplay@3.0.0/build/opensheetmusicdisplay.min.js"
           integrity="sha384-BvGELjnvuscwJK84Xwt8yzm5PQJJNINcqI9zCpdZAnNrd8L9OAJISKpw3Vtw5nf6"
           crossorigin="anonymous"></script>
@@ -41,6 +41,7 @@
       <datalist id="tempo-marks"></datalist>
       <label><input id="metronome" type="checkbox"> Metronome</label>
       <label title="Show how fast you're playing compared with the tempo setting"><input id="speed-on" type="checkbox" checked> Speed meter</label>
+      <label title="After you play a note on a beat correctly, show its name beside the staff for a moment"><input id="note-names" type="checkbox"> Note names</label>
       <label title="Turn on if your keyboard makes no sound of its own"><input id="sound-mine" type="checkbox"> Sound for my keyboard</label>
       <button id="midi">Connect MIDI keyboard</button>
       <span id="midi-status"></span>
@@ -87,6 +88,6 @@
       <span id="results-hint" class="hint"></span>
     </div>
   </section>
-  <script type="module" src="player/app.js?v=6"></script>
+  <script type="module" src="player/app.js?v=8"></script>
 </body>
 </html>

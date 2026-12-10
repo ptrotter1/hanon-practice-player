@@ -287,3 +287,28 @@ button.primary:hover { filter: brightness(1.08); }
 #results-best[hidden] { display: none; }
 #results .buttons { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 12px; }
 #results .hint { color: var(--muted); font-size: 13px; }
+
+/* Note names: shown beside the staff for a moment after you play a note on a
+   beat. Right-hand names sit above their staff (the bottom edge at the given
+   point), left-hand names below it (the top edge there). The hands' colours
+   from the falling notes, darkened to read on the score's paper. */
+.note-name {
+  position: absolute;
+  z-index: 3;
+  pointer-events: none;
+  font-weight: 700;
+  line-height: 1;
+  white-space: nowrap;
+  text-shadow: 0 0 2px #fff, 0 0 3px #fff;
+  animation-name: note-name;
+  animation-timing-function: linear;
+  animation-fill-mode: forwards;
+}
+.note-name.above { color: #1f7a2a; transform: translate(-50%, -100%); }
+.note-name.below { color: #1f5ea8; transform: translate(-50%, 0); }
+@keyframes note-name {            /* over 2.5 s: in quickly, 2 s full, 0.5 s out */
+  0% { opacity: 0; }
+  4% { opacity: 1; }
+  80% { opacity: 1; }
+  100% { opacity: 0; }
+}

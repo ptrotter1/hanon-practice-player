@@ -8,6 +8,7 @@
 // changes, grace notes (skipped) and compressed .mxl files.
 
 const STEP_SEMITONES = { C: 0, D: 2, E: 4, F: 5, G: 7, A: 9, B: 11 };
+const ALTER_SIGN = { "-2": "𝄫", "-1": "♭", 0: "", 1: "♯", 2: "𝄪" };
 const TICKS = 960; // per quarter, for comparing onsets without float noise
 
 const child = (el, name) => {
@@ -49,7 +50,7 @@ export function parseMusicXML(text) {
 
   // Written measures, shared by all parts (index = measure order in the file).
   const written = [];
-  const notes = []; // { part, hand, midi, wm, onset, dur, finger, tieStart, tieStop }
+  const notes = []; // { part, hand, midi, name, wm, onset, dur, finger, tieStart, tieStop }
 
   parts.forEach((part, partIndex) => {
     const partName = partNames[part.getAttribute("id")];
@@ -103,9 +104,13 @@ export function parseMusicXML(text) {
             if (child(el, "rest")) break;
             const pitch = child(el, "pitch");
             if (!pitch) break; // unpitched percussion
+            const step = childText(pitch, "step");
+            const alter = Math.round(parseFloat(childText(pitch, "alter") || "0"));
             const midi = (parseInt(childText(pitch, "octave"), 10) + 1) * 12
-              + STEP_SEMITONES[childText(pitch, "step")]
-              + Math.round(parseFloat(childText(pitch, "alter") || "0"));
+              + STEP_SEMITONES[step] + alter;
+            // The note's name as written, e.g. "F♯": a sharp and a flat on the
+            // same key have different names.
+            const name = step + (ALTER_SIGN[alter] ?? "");
             const ties = [...el.children].filter((c) => c.tagName === "tie").map((t) => t.getAttribute("type"));
             // A finger number in parentheses, "(1)", is an editorial suggestion
             // rather than the composer's: keep the number and note that.
@@ -118,7 +123,7 @@ export function parseMusicXML(text) {
             const voice = childText(el, "voice") || "1";
             partNotes.push({
               part: partIndex, voice, staff,
-              midi, wm, onset, dur,
+              midi, name, wm, onset, dur,
               finger: Number.isInteger(finger) && finger >= 1 && finger <= 5 ? finger : null,
               fingerEditorial,
               tieStart: ties.includes("start"), tieStop: ties.includes("stop"),
@@ -172,7 +177,7 @@ export function parseMusicXML(text) {
   for (const n of notes) notesByMeasure[n.wm].push(n);
 
   const played = [];   // { wm, number, start, length, pass }
-  const events = [];   // { hand, midi, start, dur, finger, wm, played }
+  const events = [];   // { hand, midi, name, start, dur, finger, wm, played, staff, onset }
   const stops = [];    // score-cursor positions: { start, wm, step }
   const passes = {};
   const openTies = new Map();
@@ -193,8 +198,8 @@ export function parseMusicXML(text) {
         open.dur = t + n.onset + n.dur - open.start;
         ev = open;
       } else {
-        ev = { hand: n.hand, midi: n.midi, start: t + n.onset, dur: n.dur, finger: n.finger,
-               fingerEditorial: n.fingerEditorial, wm, played: p };
+        ev = { hand: n.hand, midi: n.midi, name: n.name, start: t + n.onset, dur: n.dur, finger: n.finger,
+               fingerEditorial: n.fingerEditorial, wm, played: p, staff: n.staff, onset: n.onset };
         events.push(ev);
       }
       if (n.tieStart) openTies.set(key, ev); else openTies.delete(key);

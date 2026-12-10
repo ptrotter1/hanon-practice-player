@@ -9,6 +9,7 @@ Practise C. L. Hanon's *The Virtuoso-Pianist* in the browser: the score laid out
 - Shows the score as the book prints it, with a cursor that follows the music.
 - **The book's text:** each exercise's heading and instructions above the music and its footnotes below, as printed.
 - Falling notes with finger numbers above an on-screen keyboard.
+- **Note names** (optional): when you play a note on a beat correctly, its name (C, D, E…) shows beside the staff for a moment, above it for the right hand and below it for the left, to help you learn to read the notes. Only your own notes are named, not the hand the computer plays. The score files themselves keep only what the book prints.
 - Listen, or play the right hand, the left hand or both; the computer plays the other hand.
 - **Wait for me:** the music stops until you play the right notes.
 - **Follow me:** play ahead of the tempo and the music keeps up with you.

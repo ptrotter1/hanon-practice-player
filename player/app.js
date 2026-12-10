@@ -1,9 +1,9 @@
 // Hanon practice player: score (OpenSheetMusicDisplay) on top, falling notes
 // with finger numbers, an on-screen keyboard, MIDI keyboard input, and a
 // "wait for me" practice mode.
-import { parseMusicXML } from "./musicxml.js?v=6";   // ?v=: see index.html
+import { parseMusicXML } from "./musicxml.js?v=8";   // ?v=: see index.html
 import { loadProgress, recordRun, topTempo, accuracy, failReason, nextTempo, rungs }
-  from "./progress.js?v=6";
+  from "./progress.js?v=8";
 
 // The exercise list and the book's text for each part and exercise.
 const CATALOGUE_FILE = "scores/exercises.json";
@@ -34,6 +34,7 @@ const ui = {
   tempoMarks: $("tempo-marks"), tempoBook: $("tempo-book"),
   scoreText: $("score-text"), scoreEnd: $("score-end"), scoreNotes: $("score-notes"), scoreEditorial: $("score-editorial"),
   notice: $("notice"), noticeConnect: $("notice-connect"), noticePlay: $("notice-play"),
+  noteNames: $("note-names"),
   speedOn: $("speed-on"), speed: $("speed"), speedValue: $("speed-value"), speedNeedle: $("speed-needle"), speedVerdict: $("speed-verdict"),
   ladder: $("ladder"), ladderPips: $("ladder-pips"), ladderText: $("ladder-text"),
   results: $("results"), resultsTitle: $("results-title"), resultsSub: $("results-sub"),
@@ -378,6 +379,7 @@ function noteOn(midi, velocity = 0.7, fromScreen = false) {
   if (match) {
     match.hit = true;
     state.stats.hit++;
+    showNoteName(match);
     speedNote(match.start, performance.now());
     state.lastPlayed = Math.max(state.lastPlayed, match.start);
     state.pressed.set(midi, { ok: true, hand: match.hand });
@@ -840,6 +842,62 @@ function scrollScoreToCursor() {
   }
 }
 
+// ------------------------------------------------------------ note names ----
+// With "Note names" ticked, a note on a beat that you play correctly has its
+// name shown beside its staff for a moment, to help put names to the notes you
+// read: above the staff for the right hand, below it for the left, beyond the
+// finger numbers. Only your own notes are named, not the computer's.
+// The names are the player's, drawn over the score: the score files keep
+// only what the book prints.
+const NAME_SHOW_MS = 2000;   // shown in full this long,
+const NAME_FADE_MS = 500;    // then fades out over this
+const NAME_GAP = 0.4;        // space between a name and the music, in staff spaces
+
+const onBeat = (e) => Math.abs(e.onset - Math.round(e.onset)) < 1e-6;
+
+function showNoteName(e) {
+  if (!ui.noteNames.checked || !osmd || !onBeat(e)) return;
+  const pageEl = ui.score.querySelector("[id^=osmdCanvasPage]");
+  const pos = pageEl && noteNamePosition(e);
+  if (!pos) return;
+  const el = document.createElement("div");
+  el.className = `note-name ${e.hand === "R" ? "above" : "below"}`;
+  el.textContent = e.name;
+  el.style.left = `${pos.x}px`;
+  el.style.top = `${pos.y}px`;
+  el.style.fontSize = `${15 * osmd.zoom / 0.7}px`;
+  el.style.animationDuration = `${NAME_SHOW_MS + NAME_FADE_MS}ms`;
+  el.addEventListener("animationend", () => el.remove());
+  pageEl.append(el);
+}
+
+// Where the name goes, in px within the score page: centred over the notehead,
+// just beyond whatever the library drew above (or below) the staff there.
+function noteNamePosition(e) {
+  const gm = osmd.GraphicSheet?.MeasureList[e.wm]?.[e.staff - 1];
+  if (!gm) return null;
+  let note = null;
+  for (const se of gm.staffEntries) {
+    if (Math.abs(se.relInMeasureTimestamp.RealValue * 4 - e.onset) > 1e-6) continue;
+    for (const ve of se.graphicalVoiceEntries) {
+      for (const n of ve.notes) if (n.sourceNote.Pitch && n.sourceNote.halfTone + 12 === e.midi) note = n;
+    }
+  }
+  if (!note) return null;
+  const line = gm.ParentStaffLine;
+  const lines = line.SkyBottomLineCalculator;
+  const origin = line.PositionAndShape.AbsolutePosition;
+  const x = note.PositionAndShape.AbsolutePosition.x + 0.6;   // the notehead's middle
+  const from = x - origin.x - 1, to = x - origin.x + 1;
+  const u = unitPx();
+  if (e.hand === "R") {
+    const top = Math.min(0, lines.getSkyLineMinInRange(from, to));
+    return { x: x * u, y: (origin.y + top - NAME_GAP) * u };
+  }
+  const bottom = Math.max(line.StaffHeight ?? 4, lines.getBottomLineMaxInRange(from, to));
+  return { x: x * u, y: (origin.y + bottom + NAME_GAP) * u };
+}
+
 // ----------------------------------------------------------- speed meter ----
 // How fast you're playing: the beats your correct notes cover against the time
 // you took, as a least-squares line through your last few notes so one uneven
@@ -1217,7 +1275,7 @@ function showExerciseText(ex) {
 // Practice settings survive a reload. Tempo and starting measure are kept for
 // each exercise, since each one is worked up from 60 to 108 on its own.
 const SETTINGS_KEY = "hanon.settings";
-const TOGGLES = ["wait", "follow", "metronome", "soundMine", "speedOn"];
+const TOGGLES = ["wait", "follow", "metronome", "soundMine", "speedOn", "noteNames"];
 
 function readSettings() {
   let saved = null;
@@ -1295,7 +1353,7 @@ async function init() {
   ui.midi.onclick = connectMidi;
   // Save after each control's own handler has run.
   ui.speedOn.addEventListener("change", updateSpeedVisibility);
-  for (const el of [ui.exercise, ui.mode, ui.wait, ui.follow, ui.metronome, ui.soundMine, ui.speedOn, ui.tempo, ui.from]) {
+  for (const el of [ui.exercise, ui.mode, ui.wait, ui.follow, ui.metronome, ui.soundMine, ui.speedOn, ui.noteNames, ui.tempo, ui.from]) {
     el.addEventListener("change", saveSettings);
   }
 
