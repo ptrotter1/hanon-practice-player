@@ -95,11 +95,14 @@ export function parseMusicXML(text) {
             break;
           }
           case "note": {
-            if (child(el, "grace") || child(el, "cue")) break;
+            if (child(el, "grace")) break;
             const dur = parseFloat(childText(el, "duration") || "0") / divisions;
             const isChord = !!child(el, "chord");
             const onset = isChord ? lastOnset : pos;
             if (!isChord) { lastOnset = pos; pos += dur; maxPos = Math.max(maxPos, pos); }
+            // Cue notes, and keys held down without striking them (velocity 0:
+            // No. 37's held chords), take up time but aren't played.
+            if (child(el, "cue") || el.getAttribute("dynamics") === "0") break;
             w.onsets.add(Math.round(onset * TICKS));
             if (child(el, "rest")) break;
             const pitch = child(el, "pitch");

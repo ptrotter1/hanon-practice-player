@@ -1,10 +1,10 @@
 // Hanon practice player: score (OpenSheetMusicDisplay) on top, falling notes
 // with finger numbers, an on-screen keyboard, MIDI keyboard input, and a
 // "wait for me" practice mode.
-import { parseMusicXML } from "./musicxml.js?v=10";   // ?v=: see index.html
+import { parseMusicXML } from "./musicxml.js?v=11";   // ?v=: see index.html
 import { loadProgress, recordRun, topTempo, accuracy, failReason, nextTempo, rungs,
-  backupFile, lastBackup, countRuns, readBackup, mergeProgress } from "./progress.js?v=10";
-import { inferFingers, analyse } from "./evenness.js?v=10";
+  backupFile, lastBackup, countRuns, readBackup, mergeProgress } from "./progress.js?v=11";
+import { inferFingers, analyse } from "./evenness.js?v=11";
 
 // The exercise list and the book's text for each part and exercise.
 const CATALOGUE_FILE = "scores/exercises.json";
@@ -1305,7 +1305,9 @@ function showExerciseText(ex) {
   const part = ex.part;
   const first = part.exercises[0]?.id === ex.id;
   const el = ui.scoreText;
-  el.replaceChildren(richText("h3", ex.label));
+  // A heading the book prints over a group of exercises ("Turning the thumb
+  // under.", over No. 32) comes before the exercise's own label.
+  el.replaceChildren(...(ex.heading ? [richText("p", ex.heading, "heading")] : []), richText("h3", ex.label));
   // The fingers the exercise trains, printed as the book does: "(3-4)" at the
   // start of its text.
   (ex.text || []).forEach((t, i) => {

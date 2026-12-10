@@ -203,6 +203,7 @@ button.primary:hover { filter: brightness(1.08); }
 #score-text h3 { margin: 0 0 4px; text-align: center; font-size: 17px; }
 #score-text p { margin: 0; text-indent: 2em; text-align: justify; hyphens: auto; -webkit-hyphens: auto; }
 #score-text p.fingers { text-indent: 0; text-align: center; }
+#score-text p.heading { margin: 0 0 6px; text-indent: 0; text-align: center; font-size: 17px; font-weight: 600; }
 
 /* The book's closing words after a part's last exercise, below its music. */
 #score-end {

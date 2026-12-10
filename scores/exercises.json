@@ -301,6 +301,81 @@
           "text": [
             "Trill alternating between **1-2** and **4-5**."
           ]
+        },
+        {
+          "id": "31",
+          "number": 31,
+          "file": "scores/Hanon-31.musicxml",
+          "tempo": [60, 108],
+          "fingers": "1-2-3-4-5, and extensions"
+        },
+        {
+          "id": "32",
+          "number": 32,
+          "file": "scores/Hanon-32.musicxml",
+          "tempo": [40, 72],
+          "heading": "Turning the thumb under.",
+          "text": [
+            "Turning the thumb under the 2nd finger."
+          ]
+        },
+        {
+          "id": "33",
+          "number": 33,
+          "file": "scores/Hanon-33.musicxml",
+          "tempo": [40, 72],
+          "text": [
+            "Turning the thumb under the 3rd finger."
+          ]
+        },
+        {
+          "id": "34",
+          "number": 34,
+          "file": "scores/Hanon-34.musicxml",
+          "tempo": [60, 108],
+          "text": [
+            "Turning the thumb under the 4th finger."
+          ]
+        },
+        {
+          "id": "35",
+          "number": 35,
+          "file": "scores/Hanon-35.musicxml",
+          "tempo": [40, 72],
+          "text": [
+            "Turning the thumb under the 5th finger. This exercise is of the highest importance."
+          ]
+        },
+        {
+          "id": "36",
+          "number": 36,
+          "file": "scores/Hanon-36.musicxml",
+          "tempo": [60, 108],
+          "text": [
+            "Another example of turning the thumb under."
+          ]
+        },
+        {
+          "id": "37",
+          "number": 37,
+          "file": "scores/Hanon-37.musicxml",
+          "tempo": [60, 108],
+          "text": [
+            "Special exercise for turning the thumb under.",
+            "Play this whole exercise with the two thumbs only."
+          ],
+          "notes": [
+            "(1) Hold down these three notes with each hand without striking them, while executing these 12 measures."
+          ]
+        },
+        {
+          "id": "38",
+          "number": 38,
+          "file": "scores/Hanon-38.musicxml",
+          "tempo": [60, 108],
+          "text": [
+            "Preparatory exercise for the study of scales."
+          ]
         }
       ]
     }

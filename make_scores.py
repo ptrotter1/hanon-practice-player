@@ -1042,9 +1042,571 @@ def musicxml(ex):
     ])
 
 
+# ---- Nos. 31 on: written measure by measure ------------------------------
+# From No. 31 the exercises leave the shape of Nos. 1-30: other time
+# signatures, a first measure to repeat several times, 8va passages, held
+# notes, halves that end separately. Each is built by a function below as a
+# list of measures, each with the right hand's and the left hand's notes.
+# A note is a dict:
+#   step:   diatonic step (step_of), or None for a rest; a list for a chord
+#   dur:    length in divisions (a sixteenth = 1); type, dot: as printed
+#   staff:  1 treble, 2 bass
+#   finger: the printed finger, or (finger, "above"/"below") to place it
+#   place:  where the measure's fingers are printed ("above"/"below")
+#   beam:   MusicXML beam states for levels 1 and 2, e.g. ("begin", "begin")
+#   before, after: directions written before or after the note
+# A measure is a dict: R, L (notes), first (directions at its start),
+# right (its right barline), left (its left barline), attributes (extra
+# <attributes> content, e.g. a new time signature).
+
+def beams(n, group, sub):
+    """Beam states for n sixteenths in groups of `group`, second beam in `sub`."""
+    def st(k, g):
+        if g == 1:
+            return None
+        return "begin" if k % g == 0 else "end" if k % g == g - 1 else "continue"
+    return [(st(i, group), st(i, sub)) for i in range(n)]
+
+
+def figure(steps, fingers, staves, place, beam=(12, 4), dur=1, typ="16th"):
+    """A measure's notes for one hand: steps, the printed fingers (_ = none),
+    staves as a string of t/b, where its fingers are printed."""
+    fingers = list(fingers) + [None] * (len(steps) - len(fingers))
+    staves = staves if len(staves) == len(steps) else staves[0] * len(steps)
+    bs = beams(len(steps), *beam)
+    return [{"step": s, "dur": dur, "type": typ, "staff": 1 if t == "t" else 2,
+             "finger": f, "place": place, "beam": b}
+            for s, f, t, b in zip(steps, fingers, staves, bs)]
+
+
+def note2_xml(n, hand):
+    voice, stem = ("1", "up") if hand == "R" else ("5", "down")
+    voice = n.get("voice", voice)
+    out = list(n.get("before", []))
+    steps = n["step"] if isinstance(n["step"], list) else [n["step"]]
+    for j, st in enumerate(steps):
+        # A key held down without striking it (No. 37) sounds at velocity 0.
+        x = ('      <note dynamics="0">' if n.get("silent") else "      <note>") + ("<chord/>" if j else "")
+        x += "<rest/>" if st is None else pitch_xml(st)
+        x += f"<duration>{n['dur']}</duration>"
+        if n.get("tie") and st is not None:
+            x += "".join(f'<tie type="{t}"/>' for t in n["tie"])
+        x += f"<voice>{voice}</voice><type>{n['type']}</type>" + "<dot/>" * n.get("dot", 0)
+        if st is not None and n.get("stem", stem):
+            x += f"<stem>{n.get('stem', stem)}</stem>"
+        x += f"<staff>{n['staff']}</staff>"
+        if not j and n.get("beam"):
+            x += "".join(f'<beam number="{k}">{b}</beam>' for k, b in enumerate(n["beam"], 1) if b)
+        nots = ""
+        if n.get("tie") and st is not None:
+            nots += "".join(f'<tied type="{t}"/>' for t in n["tie"])
+        if not j and n.get("finger") is not None:
+            f, place = n["finger"], n.get("place", "above")
+            if isinstance(f, tuple):
+                f, place = f
+            nots += f'<technical><fingering placement="{place}">{f}</fingering></technical>'
+        if n.get("chord_fingers"):
+            # Printed beside the chord, as the book does: no placement.
+            nots += f'<technical><fingering>{n["chord_fingers"][j]}</fingering></technical>'
+        if nots:
+            x += f"<notations>{nots}</notations>"
+        out.append(x + "</note>")
+    out.extend(n.get("after", []))
+    return out
+
+
+def part2_xml(ex):
+    out = ['  <part id="P1">']
+    for m, meas in enumerate(ex["measures"], 1):
+        out.append(f'    <measure number="{m}">')
+        if meas.get("left"):
+            out.append(f'      <barline location="left">{meas["left"]}</barline>')
+        if m == 1:
+            out.append("      <attributes>"
+                       f"<divisions>{DIVISIONS}</divisions>"
+                       "<key><fifths>0</fifths></key>"
+                       f"{ex['time']}"
+                       "<staves>2</staves>"
+                       '<clef number="1"><sign>G</sign><line>2</line></clef>'
+                       '<clef number="2"><sign>F</sign><line>4</line></clef>'
+                       "</attributes>")
+        elif meas.get("attributes"):
+            out.append(f"      <attributes>{meas['attributes']}</attributes>")
+        out.extend(meas.get("first", []))
+        r_len = sum(n["dur"] for n in meas["R"])
+        l_len = sum(n["dur"] for n in meas["L"])
+        assert r_len == l_len == meas.get("length", ex["length"]), (ex["number"], m, r_len, l_len)
+        for n in meas["R"]:
+            out.extend(note2_xml(n, "R"))
+        out.append(f"      <backup><duration>{r_len}</duration></backup>")
+        for n in meas["L"]:
+            out.extend(note2_xml(n, "L"))
+        for hand in ("R", "L"):
+            if meas.get(hand + "2"):
+                out.append(f"      <backup><duration>{l_len}</duration></backup>")
+                for n in meas[hand + "2"]:
+                    out.extend(note2_xml(n, hand))
+        if meas.get("right"):
+            out.append(f'      <barline location="right">{meas["right"]}</barline>')
+        out.append("    </measure>")
+    out.append("  </part>")
+    return "\n".join(out)
+
+
+def musicxml2(ex):
+    return "\n".join([
+        '<?xml version="1.0" encoding="UTF-8" standalone="no"?>',
+        '<!DOCTYPE score-partwise PUBLIC "-//Recordare//DTD MusicXML 4.0 Partwise//EN"'
+        ' "http://www.musicxml.org/dtds/partwise.dtd">',
+        '<score-partwise version="4.0">',
+        f"  <work><work-title>Hanon No. {ex['number']}</work-title></work>",
+        f'  <identification><creator type="composer">{COMPOSER}</creator></identification>',
+        "  <part-list>",
+        '    <score-part id="P1"><part-name print-object="no">Piano</part-name>'
+        '<score-instrument id="P1-I1"><instrument-name>Piano</instrument-name></score-instrument>'
+        "</score-part>",
+        "  </part-list>",
+        part2_xml(ex),
+        "</score-partwise>", "",
+    ])
+
+
+def mm_mark(lo, hi, parens=True):
+    """The book's metronome mark, as text (see TEMPO_MARK); playback starts at lo."""
+    text = f"M.M. ♩ = {lo} to {hi}."
+    return ('      <direction placement="above"><direction-type>'
+            f"<words>{'(' + text + ')' if parens else text}</words>"
+            f'</direction-type><staff>1</staff><sound tempo="{lo}"/></direction>')
+
+
+def rest(dur, typ, staff, dot=0):
+    return {"step": None, "dur": dur, "type": typ, "staff": staff, "dot": dot}
+
+
+FINAL_BAR = "<bar-style>light-heavy</bar-style>"
+DOUBLE_BAR = "<bar-style>light-light</bar-style>"
+
+
+def no31():
+    """Book pp. 42-43. Two halves, each ending on its own: 14 measures up and
+    a dotted half note, then 14 down and a final chord. 3/4 in sixteenths; the
+    right hand a tenth above the left. Each figure is an octave and the notes
+    under (going up) or over (coming down) its upper (lower) note."""
+    up = [0, 7, 6, 7, 5, 7, 4, 7, 3, 7, 2, 7]
+    down = [-o for o in up]
+    rh0, lh0 = step_of(3, 2), step_of(2, 0)          # E3, C2
+    rh1, lh1 = step_of(6, 2), step_of(5, 0)          # E6, C5
+    R_UP = {1: [1, 5, 4, 5, 3, 5, 2, 5, 1, 5, 1, 5], 2: [1, 5, 4, 5, 3, 5, 2, 5, 1, 5, 1, 5],
+            **each(span(3, 4), [_, _, 4, _, 3, _, 2, _, 1, _, 1]),
+            **each(span(5, 11), [1, _, 4, _, 3, _, 2, _, 1, _, 1]),
+            **each(span(12, 14), [1])}
+    R_UP_BELOW = span(3, 8)
+    L_UP = {1: [5, 1, 2, 1, 3, _, 4, _, 5, _, 5], **each(span(2, 7), [5, 1, 2, _, 3, _, 4, _, 5, _, 5]),
+            **each(span(8, 11), [5, _, 2, _, 3, _, 4, _, 5, _, 5]), **each(span(12, 14), [5])}
+    L_UP_BELOW = {*span(1, 7), *span(12, 14)}
+    R_UP_STAVES = {1: "btttttttbtbt", 2: "btttttttttbt", 3: "bttttttttttt", 4: "bttttttttttt"}
+    L_UP_STAVES = {12: "bttttttttttt", 13: "bttttttttttt", 14: "t"}
+    measures = []
+    for k in range(14):
+        m = k + 1
+        measures.append({
+            "R": figure([rh0 + k + o for o in up], R_UP.get(m, []), R_UP_STAVES.get(m, "t"),
+                        "below" if m in R_UP_BELOW else "above"),
+            "L": figure([lh0 + k + o for o in up], L_UP.get(m, []), L_UP_STAVES.get(m, "b"),
+                        "below" if m in L_UP_BELOW else "above"),
+        })
+    measures[0]["first"] = [mm_mark(60, 108)]
+    # The first half ends on C: the hands' dotted half notes on the treble staff.
+    measures.append({"R": [{"step": step_of(5, 0), "dur": 12, "type": "half", "dot": 1, "staff": 1}],
+                     "L": [{"step": step_of(4, 0), "dur": 12, "type": "half", "dot": 1, "staff": 1}],
+                     "right": DOUBLE_BAR})
+    R_DOWN = {16: [5, 1, 2, _, 3, _, 4, _, 5, _, 5], 17: [5, 1, 2, _, 3, _, 4, _, 5, _, 5],
+              18: [5, _, 2, _, 3, _, 4, _, 5, _, 5], 19: [5, 1, 2, _, 3, _, 4, _, 5, _, 5],
+              **each(span(20, 23), [5, _, 2, _, 3, _, 4, _, 5, _, 5]),
+              **each(span(24, 28), [5, _, _, _, _, _, _, _, 5, _, 5]),
+              29: [5, _, _, _, _, _, _, _, 5, _, 5, 2]}
+    L_DOWN = {**each(span(16, 23), [1, 5, 4, _, 3, _, 2, _, 1, _, 1]),
+              **each(span(24, 28), [1, _, _, _, _, _, _, _, 1, _, 1]),
+              29: [_, _, _, _, _, _, _, _, _, _, 1, 4]}
+    L_DOWN_ABOVE = {24, 25, 27}
+    R_DOWN_STAVES = {28: "tbbbbbbbbbbb", 29: "tbbbbbbbbbbb"}
+    L_DOWN_STAVES = {16: "t", 17: "t", 18: "tbbbbbbbbbbb"}
+    for k in range(14):
+        m = 16 + k
+        measures.append({
+            "R": figure([rh1 - k + o for o in down], R_DOWN[m], R_DOWN_STAVES.get(m, "t"), "above"),
+            "L": figure([lh1 - k + o for o in down], L_DOWN[m], L_DOWN_STAVES.get(m, "b"),
+                        "above" if m in L_DOWN_ABOVE else "below"),
+        })
+    # The final chord: the octaves the exercise began with, on the bass staff.
+    measures.append({"R": [{"step": [step_of(3, 2), step_of(4, 2)], "dur": 8, "type": "half", "staff": 2},
+                           rest(4, "quarter", 2)],
+                     "L": [{"step": [step_of(3, 0), step_of(2, 0)], "dur": 8, "type": "half", "staff": 2},
+                           rest(4, "quarter", 2)],
+                     "right": FINAL_BAR})
+    return {"number": 31, "time": "<time><beats>3</beats><beat-type>4</beat-type></time>",
+            "length": 12, "measures": measures}
+
+
+def words2(text, staff=1, placement="above", italic=False, size=None):
+    style = ' font-style="italic"' if italic else ""
+    fs = f' font-size="{size}"' if size else ""
+    return (f'      <direction placement="{placement}"><direction-type>'
+            f"<words{style}{fs}>{text}</words></direction-type>"
+            f"<staff>{staff}</staff></direction>")
+
+
+def ottava(kind, staff, number=1, placement="above"):
+    """An 8va line over a staff: "start" before its first note, "stop" after
+    its last. The notes keep their sounding pitch; the line shows them an
+    octave lower (and the score library keeps their pitch for the player)."""
+    t = "down" if kind == "start" else "stop"
+    return (f'      <direction placement="{placement}"><direction-type>'
+            f'<octave-shift type="{t}" size="8" number="{number}"/>'
+            f"</direction-type><staff>{staff}</staff></direction>")
+
+
+SIX_EIGHT = {"time": "<time><beats>6</beats><beat-type>8</beat-type></time>", "length": 12,
+             "beam": (12, 6), "final": (12, "half", 1)}
+TWO_FOUR = {"time": "<time><beats>2</beats><beat-type>4</beat-type></time>", "length": 8,
+            "beam": (8, 4), "final": (8, "half", 0)}
+THREE_FOUR = {"time": "<time><beats>3</beats><beat-type>4</beat-type></time>", "length": 12,
+              "beam": (12, 4), "final": (12, "half", 1)}
+
+
+def thumb_under(number, first_times, starts, figs, fingers, staves, l_above, ottava_span,
+                tempo, meter=SIX_EIGHT, r_below=(), final_fingers=True):
+    """Nos. 32-36 (in sixteenths): measure 1 played `first_times` times,
+    then the rest repeated and a final C (first_times None: the whole
+    exercise repeated, and the tempo mark the editor's, in parentheses). starts: each measure's first note,
+    right hand (the left plays an octave lower); figs: its figure as steps
+    from that note; fingers, staves: per hand and measure (staves default to
+    treble for the right hand, bass for the left); l_above: measures whose
+    left-hand fingers are printed above, r_below those whose right-hand
+    fingers are printed below; ottava_span: the measures under 8va, where both
+    hands are on the treble staff, or None."""
+    measures = []
+    last = max(starts)
+    for m in span(1, last):
+        meas = {}
+        for hand, octave in (("R", 0), ("L", -7)):
+            st = staves[hand].get(m, "t" if hand == "R" else "b")
+            if hand == "R":
+                place = "below" if m in r_below else "above"
+            else:
+                place = "above" if m in l_above else "below"
+            meas[hand] = figure([starts[m] + octave + o for o in figs[m]], fingers[hand].get(m, []),
+                                st, place, beam=meter["beam"])
+        measures.append(meas)
+    # The book draws an 8va line for each hand; one line over the staff says
+    # the same.
+    if ottava_span:
+        a, b = ottava_span
+        measures[a - 1]["R"][0]["before"] = [ottava("start", 1)]
+        measures[b - 1]["R"][-1]["after"] = [ottava("stop", 1)]
+    if first_times is None:
+        measures[0]["first"] = [mm_mark(*tempo)]
+    else:
+        measures[0]["first"] = [mm_mark(*tempo, parens=False),
+                                words2(f"Repeat this measure {first_times} times.", staff=1,
+                                       placement="below")]
+        measures[0]["right"] = ('<bar-style>light-heavy</bar-style>'
+                                f'<repeat direction="backward" times="{first_times}"/>')
+        measures[1]["left"] = '<bar-style>heavy-light</bar-style><repeat direction="forward"/>'
+    measures[-1]["right"] = '<bar-style>light-heavy</bar-style><repeat direction="backward"/>'
+    c3, c2 = step_of(3, 0), step_of(2, 0)
+    dur, typ, dot = meter["final"]
+    f = 1 if final_fingers else None
+    measures.append({"R": [{"step": c3, "dur": dur, "type": typ, "dot": dot, "staff": 2,
+                            "finger": f, "place": "above"}],
+                     "L": [{"step": c2, "dur": dur, "type": typ, "dot": dot, "staff": 2,
+                            "finger": f, "place": "below"}],
+                     "right": FINAL_BAR})
+    return {"number": number, "time": meter["time"], "length": meter["length"], "measures": measures}
+
+
+def no32():
+    """Book p. 43. Measure 1 four times, then measures 2-12 twice and the
+    final C. The figure climbs in groups of six, each two steps above the
+    last, four steps a measure; it comes down the same way from measure 8,
+    and measure 12 turns down at its end to lead to C."""
+    one = [0, 1, 0, -1] * 3                                   # C D C B
+    up = [0, 1, 2, 3, 2, 1, 2, 3, 4, 5, 4, 3]                 # C D E F E D E F G A G F
+    down = [0, -1, 0, 1, 0, -1, -2, -3, -2, -1, -2, -3]       # G F G A G F E D E F E D
+    last = [0, -1, 0, 1, 0, -1, -2, -3, -2, -3, -4, -5]       # B A B C B A G F G F E D
+    c3 = step_of(3, 0)
+    starts = {1: c3, **{m: c3 + 4 * (m - 2) for m in span(2, 7)},
+              **{m: step_of(6, 1) - 4 * (m - 8) for m in span(8, 12)}}   # D6 down to B3
+    figs = {1: one, **{m: up for m in span(2, 7)}, **{m: down for m in span(8, 11)}, 12: last}
+    all12 = [1, 2] * 6
+    odd = [1, _] * 6
+    fingers = {
+        "R": {1: all12, 2: all12, 3: all12, 4: all12[:7] + [_, 1, _, 1], **each(span(5, 12), odd)},
+        "L": {1: all12, 2: all12, 3: all12, 4: all12[:7] + [_, 1, _, 1], **each(span(5, 10), odd),
+              **each(span(11, 12), [1, _, _, _, 1, _, 1, _, _, _, 1])},
+    }
+    staves = {"R": {m: "b" for m in (1, 2, 3, 12)}, "L": {m: "t" for m in span(6, 9)}}
+    return thumb_under(32, 4, starts, figs, fingers, staves, {10, 11}, (7, 8), (40, 72))
+
+
+def no33():
+    """Book p. 44. Measure 1 four times, then measures 2-24 twice and the
+    final C. The figure climbs in groups of six, each a step above the last,
+    two steps a measure, from C3 to measure 13; from measure 14 it comes down
+    the same way, and measure 24 leads back to C."""
+    one = [0, 1, 2, 3, 2, 1] * 2                              # C D E F E D
+    up = [0, 1, 2, 3, 2, 1, 1, 2, 3, 4, 3, 2]                 # C D E F E D D E F G F E
+    down = [-o for o in up]                                   # F E D C D E E D C B C D
+    c3 = step_of(3, 0)
+    starts = {1: c3, **{m: c3 + 2 * (m - 2) for m in span(2, 13)},
+              **{m: step_of(6, 3) - 2 * (m - 14) for m in span(14, 24)}}   # F6 down to G3
+    figs = {1: one, **{m: up for m in span(2, 13)}, **{m: down for m in span(14, 24)}}
+    r_all, l_all = [1, 2, 3, 1, 3, 2] * 2, [1, 3, 2, 1, 2, 3] * 2
+    fingers = {
+        "R": {1: r_all, 2: r_all, **each(span(3, 4), [1, _, _, 1, 3, 2, 1, _, _, 1, 3, 2]),
+              **each(span(5, 12), [1, _, _, 1, 3, _, 1, _, _, 1, 3]), 7: [1, _, _, 1, 3, 2, 1, _, _, 1, 3],
+              13: [1, _, _, 1, 3, _, 1, _, _, 1, 3, 2],
+              14: [1, 3, 2, 1, 2, 3, 1, 3, _, 1, 2, 3],
+              **each(span(15, 24), [1, 3, _, _, _, _, 1, 3])},
+        "L": {1: l_all, 2: l_all, **each(span(3, 4), [1, 3, 2, 1, _, _, 1, 3, 2, 1]),
+              **each(span(5, 12), [1, 3, _, 1, _, _, 1, 3, _, 1]),
+              13: [1, 3, _, 1, _, _, 1, 3, _, 1, 2, 3],
+              14: [1, 2, 3, 1, 3, 2, 1, _, _, 1, 3, 2],
+              **each(span(15, 24), [1, _, _, 1, 3, 2, 1, _, _, 1, 3, 2])},
+    }
+    staves = {"R": {**{m: "b" for m in (1, 2, 3, 4, 22, 23, 24)}, 5: "bbtttttttttt"},
+              "L": {m: "t" for m in span(9, 18)}}
+    return thumb_under(33, 4, starts, figs, fingers, staves, set(), (12, 14), (40, 72))
+
+
+def no34():
+    """Book p. 45. 2/4 in sixteenths. Measure 1 ten times, then measures
+    2-29 twice and the final C. Each measure a step above the last up to
+    measure 15 (C5); from measure 16 (C5 again) each a step below, the figure
+    turning on a repeated note where the thumb takes over from the 4th finger."""
+    up = [0, 1, 2, 3, 4, 3, 2, 1]                             # C D E F G F E D
+    down = [0, 1, 2, 3, 3, 2, 1, 0]                           # C D E F F E D C
+    c3 = step_of(3, 0)
+    starts = {**{m: c3 + (m - 1) for m in span(1, 15)},
+              **{m: step_of(5, 0) - (m - 16) for m in span(16, 29)}}       # C5 down to D3
+    figs = {**{m: up for m in span(1, 15)}, **{m: down for m in span(16, 29)}}
+    fingers = {
+        "R": {1: [1, 2, 3, 4, 1, 4, 3, 2], 2: [1, 2, 3, 4, 1, 4, 3, 2], 3: [1, 2, 3, 4, 1, 4, _, 2],
+              **each(span(4, 8), [1, _, _, _, 1, 4, _, 2]), **each(span(9, 15), [1, _, _, _, 1, 4]),
+              **each(span(16, 17), [1, _, _, _, 1, 4, 3, 2]), **each(span(18, 29), [1, _, _, _, 1, 4])},
+        "L": {1: [1, 4, 3, 2, 1, 2, 3, 4], **each(span(2, 3), [1, 4, 3, 2, 1, _, _, 4]),
+              4: [1, 4, _, _, 1, _, _, 4], **each(span(5, 15), [1, 4, _, _, _, _, _, 4]),
+              **each(span(16, 29), [1, 4, _, 2, 1])},
+    }
+    fingers["L"].update(each(span(16, 17), [1, 4, _, 2, 1, _, _, 4]))
+    staves = {"R": {m: "b" for m in (*span(1, 6), *span(25, 29))},
+              "L": {14: "bbtttttt", **{m: "t" for m in span(15, 17)}}}
+    return thumb_under(34, 10, starts, figs, fingers, staves, {*span(7, 13), *span(18, 24)}, None,
+                       (60, 108), meter=TWO_FOUR, r_below={*span(7, 13), *span(20, 24)})
+
+
+def no35():
+    """Book p. 46. 3/4 in sixteenths. Measure 1 ten times, then measures
+    2-29 twice and the final C. Each measure a step above the last up to
+    measure 15 (C5); from measure 16 (G5) each a step below, the figure
+    turned upside down."""
+    up = [0, 1, 0, 1, 2, 3, 4, 5, 4, 3, 2, 1]                 # C D C D E F G A G F E D
+    down = [-o for o in up]                                   # G F G F E D C B C D E F
+    c3 = step_of(3, 0)
+    starts = {**{m: c3 + (m - 1) for m in span(1, 15)},
+              **{m: step_of(5, 4) - (m - 16) for m in span(16, 29)}}       # G5 down to A3
+    figs = {**{m: up for m in span(1, 15)}, **{m: down for m in span(16, 29)}}
+    r_up = [1, _, _, _, _, _, 5, 1, 5, 4, 3, 2]
+    r_mid = [1, _, _, _, _, _, _, 1, 5, _, _, 2]
+    fingers = {
+        "R": {1: [1, 2, _, _, 3, 4, 5, 1, 5, 4, 3, 2], 2: [1, 2, _, _, _, _, 5, 1, 5, 4, 3, 2],
+              **each(span(3, 5), r_up), 6: [1, _, _, _, _, _, _, 1, 5, 4, 3, 2],
+              7: [A(1), _, _, _, _, _, _, 1, 5, _, _, 2], **each(span(8, 14), r_mid),
+              15: [1, _, _, _, _, _, _, 1, 5],
+              16: [1, 5, 1, 5, 4, 3, 2, 1, 2, 3, 4, 5],
+              **each(span(17, 19), [1, 5, 1, 5, 4, 3, 2, 1, _, _, _, 5]),
+              **each(span(20, 29), [1, 5, 1, 5, 4, _, _, _, _, _, _, 5])},
+        "L": {1: [1, 5, 1, 5, 4, 3, 2, 1, 2, 3, 4, 5],
+              **each(span(2, 6), [1, 5, 1, 5, 4, 3, 2, 1, _, _, _, 5]),
+              **each(span(7, 13), [1, 5, 1, 5, 4, _, _, _, _, _, _, 5]),
+              14: [1, 5, 1, 5, B(4), _, _, _, _, _, _, B(5)],
+              15: [1, 5, 1, 5, 4],
+              16: [1, 2, _, _, _, _, 5, 1, 5, _, _, 2],
+              **each(span(17, 29), [1, _, _, _, _, _, 5, 1, 5, _, _, 2])},
+    }
+    staves = {"R": {**{m: "b" for m in (*span(1, 6), *span(26, 29))}, 7: "bbbbtttttttt",
+                    25: "ttttbbbbbbbb"},
+              "L": {14: "bbbbtttttttt", **{m: "t" for m in span(15, 18)}}}
+    return thumb_under(35, 10, starts, figs, fingers, staves, {*span(10, 14), *span(19, 24)}, None,
+                       (40, 72), meter=THREE_FOUR, r_below=span(7, 12), final_fingers=False)
+
+
+def no36():
+    """Book p. 47. 2/4 in sixteenths, the whole repeated. Groups of four,
+    each a step above the last, from C3 up to D5 (measure 9), then each a
+    step below, from C5 down to D3. Measures 1 and 9 turn the figure."""
+    c3 = step_of(3, 0)
+    up, down = [0, 2, 1, 0, 1, 3, 2, 1], [0, -2, -1, 0, -1, -3, -2, -1]
+    starts = {1: c3, **{m: c3 + 2 * m - 3 for m in span(2, 8)}, 9: c3 + 15,
+              **{m: c3 + 14 - 2 * (m - 10) for m in span(10, 16)}}
+    figs = {1: [0, 1, 0, -1, 0, 2, 1, 0], **{m: up for m in span(2, 8)},
+            9: [0, 2, 1, 0, -1, 0, -1, -2], **{m: down for m in span(10, 16)}}
+    fingers = {
+        "R": {**each(span(1, 2), [1, 4, 3, 2] * 2), **each(span(3, 8), [1, 4, _, _, 1, 4]),
+              9: [1, 4, _, _, 1, 4, 3, 2], 10: [1, 2, 3, 4] * 2, **each(span(11, 16), [1, 2, _, _, 1, 2])},
+        "L": {**each(span(1, 2), [1, 2, 3, 4] * 2), **each(span(3, 8), [1, 2, _, _, 1, 2]),
+              9: [1, 2, 3, 4] * 2, 10: [1, 4, 3, 2] * 2, **each(span(11, 16), [1, 4, _, _, 1, 4])},
+    }
+    staves = {"R": {m: "b" for m in (*span(1, 4), *span(14, 16))}, "L": {}}
+    return thumb_under(36, None, starts, figs, fingers, staves, span(9, 13), None, (60, 108),
+                       meter=TWO_FOUR, r_below={*span(5, 7), *span(10, 13)})
+
+
+def no37():
+    """Book p. 47. Common time, thumbs only: each hand holds three keys
+    down without striking them, right hand D5 F5 A5 and left hand B2 D3 F3,
+    while the thumb plays C, E and G under them. Every measure is repeated."""
+    C, E, G = step_of(5, 0), step_of(5, 2), step_of(5, 4)
+    q, e, h, w = (4, "quarter"), (2, "eighth"), (8, "half"), (16, "whole")
+    rows = {
+        1: [(C, q), (E, q), (C, q), (E, q)],
+        2: [(G, q), (E, q), (G, q), (E, q)],
+        3: [(C, q), (E, e), (E, e), (C, q), (E, e), (E, e)],
+        4: [(G, q), (E, e), (E, e), (G, q), (E, e), (E, e)],
+        5: [(E, e), (E, e), (G, e), (G, e)] * 2,
+        6: [(G, e), (G, e), (E, e), (E, e)] * 2,
+        7: [(G, e), (G, e), (E, e), (E, e), (C, e), (C, e), (E, e), (E, e)],
+        8: [(G, e), (E, e), (C, e), (E, e)] * 2,
+        9: [(G, q), (E, e), (E, e), (G, q), (E, e), (E, e)],
+        10: [(C, q), (E, q), (C, q), (E, q)],
+        11: [(C, h), (C, h)],
+        12: [(C, w)],
+    }
+    fingers = {1: [1, 1, 1, 1], 2: [1, 1, 1, 1], 3: [1, 1]}
+
+    def notes(m, octave, staff):
+        out, eighths = [], [k for k, (_s, (d, _t)) in enumerate(rows[m]) if d == 2]
+        for k, (st, (d, typ)) in enumerate(rows[m]):
+            n = {"step": st + octave, "dur": d, "type": typ, "staff": staff, "stem": None}
+            if d == 2:
+                # Eighths beamed in the book's groups: pairs beside quarters, else fours.
+                group = 2 if len(eighths) < len(rows[m]) else 4
+                i = eighths.index(k) % group
+                n["beam"] = ("begin" if i == 0 else "end" if i == group - 1 else "continue",)
+            f = fingers.get(m, [])
+            if k < len(f):
+                n["finger"], n["place"] = f[k], "above"
+            out.append(n)
+        return out
+
+    measures = []
+    for m in span(1, 12):
+        meas = {"R": notes(m, 0, 1), "L": notes(m, -14, 2)}
+        if 2 <= m <= 11:
+            meas["left"] = '<bar-style>heavy-light</bar-style><repeat direction="forward"/>'
+        if m <= 11:
+            meas["right"] = '<bar-style>light-heavy</bar-style><repeat direction="backward"/>'
+        measures.append(meas)
+    measures[-1]["right"] = FINAL_BAR
+    held = {"dur": 16, "type": "whole", "silent": True, "stem": None}
+    measures[0]["R2"] = [{**held, "step": [step_of(5, 1), step_of(5, 3), step_of(5, 5)], "staff": 1,
+                          "voice": "2", "chord_fingers": [2, 4, 5],
+                          "before": [words2("(1)", staff=1)]}]
+    measures[0]["L2"] = [{**held, "step": [step_of(2, 6), step_of(3, 1), step_of(3, 3)], "staff": 2,
+                          "voice": "6", "chord_fingers": [5, 4, 2],
+                          "before": [words2("(1)", staff=2)]}]
+    # The book's "Play this whole exercise with the two thumbs only." is in
+    # the exercise text: over the staff the renderer runs it into the "(1)".
+    measures[0]["first"] = [mm_mark(60, 108)]
+    return {"number": 37, "time": "<time><beats>4</beats><beat-type>4</beat-type></time>",
+            "length": 16, "measures": measures}
+
+
+def no38():
+    """Book pp. 48-49. 2/4 in sixteenths: scales of an octave, each measure
+    a step from the last, in four sections of fifteen measures and a closing
+    half note. A: both hands up, from C (right hand C3, left C2) to C an
+    octave and a half above. B: both down, from C6 and C5. Then, repeated
+    apart from A and B, contrary motion: C, out from C4 and C3; D, back in
+    from C7 (under 8va) and C4."""
+    up, down = list(range(8)), [-k for k in range(8)]
+    c = {o: step_of(o, 0) for o in range(2, 8)}
+    secs = [  # first measure, right-hand start and way, left-hand start and way, each later measure's move
+        (1, c[3], up, c[2], up, +1),
+        (17, c[6], down, c[5], down, -1),
+        (33, c[4], up, c[3], down, +1),
+        (49, c[7], down, c[4], up, -1),
+    ]
+    # Each section's closing half note: the last measure's first notes.
+    finals = {16: (c[5], 1, c[4], 1), 32: (c[4], 2, c[3], 2), 48: (c[6], 1, c[5], 2), 64: (c[5], 1, c[2], 2)}
+    final_fingers = {16: (1, 5), 32: (5, 1), 48: (1, (1, "above")), 64: (5, 5)}
+    fingers = {
+        "R": {**each(span(1, 2), [1, 2, 3, 1, 2, 3, 4, 5]), **each(span(3, 15), [1, _, _, 1]),
+              17: [5, 4, 3, 2, 1, 3, 2, 1], **each(span(18, 31), [5, _, _, _, _, 3]),
+              33: [_, _, _, 1], **each(span(34, 47), [1, _, _, 1]),
+              **each(span(49, 63), [5, _, _, _, _, 3]), 54: [5, _, _, _, _, B(3)]},
+        "L": {**each(span(1, 2), [5, 4, 3, 2, 1, 3, 2, 1]), **each(span(3, 15), [5, _, _, _, _, 3]),
+              12: [5, _, _, _, _, B(3)],
+              17: [1, 2, 3, 1, 2, 3, 4, 5], **each(span(18, 31), [1, _, _, 1]),
+              **each(span(33, 47), [1, _, _, 1]),
+              **each(span(49, 63), [5, _, _, _, _, 3])},
+    }
+    r_below = {*span(8, 11), *span(33, 36), *span(61, 63)}
+    l_above = {*span(8, 12), *span(23, 26), *span(38, 47), *span(49, 58)}
+    staves = {
+        "R": {**{m: "b" for m in (*span(1, 4), 30, 31)}, 5: "bbbbtttt", 6: "bbbttttt",
+              27: "ttttbbbb", 28: "tttbbbbb", 29: "ttbbbbbb"},
+        "L": {**{m: "t" for m in (14, 15, 17, 18, 19)}, 12: "bbbbtttt", 13: "bbbttttt",
+              20: "ttttbbbb", 21: "ttttbbbb", 22: "ttbbbbbb"},
+    }
+    measures = []
+    for first, r0, rfig, l0, lfig, move in secs:
+        for k in range(15):
+            m = first + k
+            meas = {}
+            for hand, start, fig in (("R", r0, rfig), ("L", l0, lfig)):
+                # In C the left hand's start rises as its scale falls; in D it
+                # falls as its scale rises.
+                st = staves[hand].get(m, "t" if hand == "R" else "b")
+                if hand == "R":
+                    place = "below" if m in r_below else "above"
+                else:
+                    place = "above" if m in l_above else "below"
+                meas[hand] = figure([start + move * k + o for o in fig], fingers[hand].get(m, []), st, place,
+                                    beam=TWO_FOUR["beam"])
+            measures.append(meas)
+        m = first + 15
+        rs, rst, ls, lst = finals[m]
+        rf, lf = final_fingers[m]
+        measures.append({"R": [{"step": rs, "dur": 8, "type": "half", "staff": rst, "finger": rf,
+                                "place": "above"}],
+                         "L": [{"step": ls, "dur": 8, "type": "half", "staff": lst, "finger": lf,
+                                "place": "below"}]})
+    measures[0]["first"] = [mm_mark(60, 108)]
+    measures[15]["right"] = DOUBLE_BAR
+    measures[31]["right"] = '<bar-style>light-heavy</bar-style><repeat direction="backward"/>'
+    measures[32]["left"] = '<bar-style>heavy-light</bar-style><repeat direction="forward"/>'
+    measures[47]["right"] = DOUBLE_BAR
+    measures[63]["right"] = '<bar-style>light-heavy</bar-style><repeat direction="backward"/>'
+    # One 8va line, as the book's runs on from measure 45 over the line
+    # break to the end of measure 54.
+    measures[44]["R"][0]["before"] = [ottava("start", 1)]
+    measures[53]["R"][-1]["after"] = [ottava("stop", 1)]
+    return {"number": 38, "time": TWO_FOUR["time"], "length": 8, "measures": measures}
+
+
+EXERCISES2 = [no31, no32, no33, no34, no35, no36, no37, no38]
+
+
 def main(outdir):
     scores = Path(outdir) / "scores"
     scores.mkdir(exist_ok=True)
+    for build in EXERCISES2:
+        ex = build()
+        name = f"Hanon-{ex['number']:02d}.musicxml"
+        data = musicxml2(ex).encode("utf-8")
+        (scores / name).write_bytes(data)
+        print(f"wrote scores/{name} ({len(data)} bytes)")
     for ex in EXERCISES:
         name = f"Hanon-{ex['number']:02d}.musicxml"
         data = musicxml(ex).encode("utf-8")
