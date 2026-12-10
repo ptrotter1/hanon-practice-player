@@ -1,7 +1,9 @@
 // Hanon practice player: score (OpenSheetMusicDisplay) on top, falling notes
 // with finger numbers, an on-screen keyboard, MIDI keyboard input, and a
 // "wait for me" practice mode.
-import { parseMusicXML } from "./musicxml.js?v=3";   // ?v=: see index.html
+import { parseMusicXML } from "./musicxml.js?v=5";   // ?v=: see index.html
+import { loadProgress, recordRun, topTempo, accuracy, failReason, nextTempo, rungs }
+  from "./progress.js?v=5";
 
 // The exercise list and the book's text for each part and exercise.
 const CATALOGUE_FILE = "scores/exercises.json";
@@ -9,6 +11,7 @@ let EXERCISES = [];         // flattened from the catalogue, in book order
 
 const HAND_COLOR = { R: "#43b047", L: "#3d8bd9" };
 const HAND_NAME = { R: "right hand", L: "left hand" };
+const HANDS_LABEL = { R: "Right hand", L: "Left hand", both: "Both hands" };
 const WRONG_COLOR = "#e5484d";
 const LEAD_IN = 2;          // beats before the first note
 const VISIBLE_BEATS = 3;    // beats of falling notes on screen, when there's room
@@ -18,6 +21,8 @@ const MIN_PX_PER_BEAT = 72; // notes never get smaller than this: a sixteenth is
                             // shows fewer beats instead of squashing the notes.
 const EARLY = 0.35;         // beats: how early a key press still counts for a note
 const LATE = 0.35;          // beats: how late, when not waiting
+const WAIT_TEXT_DELAY = 1000;  // ms of waiting before "Waiting for your … hand"
+const WAIT_TEXT_FADE = 250;    // ms it then takes to fade in
 
 const $ = (id) => document.getElementById(id);
 const ui = {
@@ -30,6 +35,10 @@ const ui = {
   scoreText: $("score-text"), scoreEnd: $("score-end"), scoreNotes: $("score-notes"), scoreEditorial: $("score-editorial"),
   notice: $("notice"), noticeConnect: $("notice-connect"), noticePlay: $("notice-play"),
   speedOn: $("speed-on"), speed: $("speed"), speedValue: $("speed-value"), speedNeedle: $("speed-needle"), speedVerdict: $("speed-verdict"),
+  ladder: $("ladder"), ladderPips: $("ladder-pips"), ladderText: $("ladder-text"),
+  results: $("results"), resultsTitle: $("results-title"), resultsSub: $("results-sub"),
+  resultsStats: $("results-stats"), resultsBest: $("results-best"), resultsLadder: $("results-ladder"),
+  resultsNext: $("results-next"), resultsAgain: $("results-again"), resultsClose: $("results-close"),
 };
 
 const state = {
@@ -40,7 +49,11 @@ const state = {
   lastPlayed: -Infinity,       // beat of the latest note you played correctly
   pressed: new Map(),          // midi -> { ok, hand }
   stats: { hit: 0, wrong: 0, missed: 0 },
+  run: null,                   // this run's settings and timing: see newRun()
 };
+
+// Each run's result, personal bests and the tempo ladder (progress.js).
+const progress = loadProgress();
 
 // ---------------------------------------------------------------- audio ----
 let audio = null;
@@ -147,8 +160,10 @@ function play() {
   ui.notice.hidden = true;
   ensureAudio();
   if (state.finished) seek(startBeat());
+  hideResults();
   state.playing = true;
   state.waiting = false;
+  state.run.since = performance.now();
   reanchor();
   ui.play.textContent = "Pause";
   ui.message.textContent = "";
@@ -156,6 +171,10 @@ function play() {
 
 function pause() {
   state.time = currentTime();
+  if (state.run?.since != null) {
+    state.run.ms += performance.now() - state.run.since;
+    state.run.since = null;
+  }
   state.playing = false;
   state.waiting = false;
   ui.play.textContent = "Play";
@@ -182,6 +201,8 @@ function seek(beat) {
   if (state.schedIdx < 0) state.schedIdx = state.autoEvents.length;
   state.nextClick = Math.ceil(beat);
   state.stats = { hit: 0, wrong: 0, missed: 0 };
+  state.run = newRun(beat);
+  hideResults();
   state.stopIdx = -1;
   state.lastPlayed = -Infinity;
   state.pressed.clear();
@@ -204,6 +225,8 @@ function setHands() {
   ui.wait.disabled = state.hands.size === 0;
   updateFollowControl();
   seek(startBeat());
+  updateLadder();
+  updateMenuLabels();
 }
 
 // Schedule the computer's notes and the metronome a little ahead of time.
@@ -244,7 +267,7 @@ function tick() {
       const next = nextUnhitUserEvent();
       if (next && t >= next.start) {
         t = next.start;
-        if (!state.waiting) { state.waiting = true; state.time = t; }
+        if (!state.waiting) { state.waiting = true; state.waitingSince = performance.now(); state.time = t; }
       }
     } else if (state.hands.size) {
       // Playing along at tempo: notes not played in time are missed.
@@ -265,12 +288,59 @@ function tick() {
 function finish() {
   pause();
   state.finished = true;
-  if (state.hands.size) {
-    const total = state.userEvents.filter((e) => !e.skipped).length;
-    ui.message.textContent = `Done: ${state.stats.hit} of ${total} notes, ${state.stats.wrong} wrong`
-      + (state.wait ? "." : `, ${state.stats.missed} missed.`);
-  }
+  if (!state.hands.size) return;
+  const run = state.run;
+  // A measure is clean when you played all its notes and no wrong ones in it.
+  const counted = state.userEvents.filter((e) => !e.skipped);
+  const allHit = new Map();          // played-measure index -> every note hit
+  for (const e of counted) allHit.set(e.played, (allHit.get(e.played) ?? true) && e.hit);
+  let clean = 0;
+  for (const [p, ok] of allHit) if (ok && !run.wrongIn.get(p)) clean++;
+  const result = {
+    bpm: run.bpm, full: run.full, wait: run.wait, tempoChanged: run.tempoChanged,
+    notes: counted.length, hit: state.stats.hit, wrong: state.stats.wrong, missed: state.stats.missed,
+    clean, measures: allHit.size, seconds: run.ms / 1000,
+  };
+  result.accuracy = accuracy(result);
+  const outcome = recordRun(progress, state.exerciseId, handsKey(), result);
+  showResults(result, outcome);
+  updateLadder();
+  updateMenuLabels();
 }
+
+// ------------------------------------------------------------- the run ----
+// A run goes from where playing started (measure 1, or "From measure") to the
+// end. It passes its tempo on the ladder only if it was whole, in time and at
+// one tempo throughout, so changes made partway through are noted here.
+function newRun(beat) {
+  const played = state.score.played;
+  return {
+    startBeat: beat,
+    startIdx: playedIndexAt(beat + LEAD_IN),
+    full: beat <= played[0].start - LEAD_IN + 1e-6,
+    bpm: state.bpm, tempoChanged: false,
+    wait: state.wait,          // "Wait for me" was on at some point
+    wrongIn: new Map(),        // played-measure index -> wrong notes there
+    ms: 0, since: null,        // time spent playing
+  };
+}
+
+// Once the music has moved or a key has been played, the run has begun.
+function runStarted() {
+  const s = state.stats;
+  return state.playing || state.time > state.run.startBeat + 1e-6 || s.hit + s.wrong + s.missed > 0;
+}
+
+function playedIndexAt(beat) {
+  const pl = state.score.played;
+  let i = 0;
+  while (i + 1 < pl.length && pl[i + 1].start <= beat + 1e-6) i++;
+  return i;
+}
+
+// Progress is kept for each hand and for both; "nothing (listen)" shows both.
+const handsKey = () => (ui.mode.value === "R" || ui.mode.value === "L" ? ui.mode.value : "both");
+const currentExercise = () => EXERCISES.find((e) => e.id === state.exerciseId);
 
 // ---------------------------------------------------------------- input ----
 const voices = new Map();
@@ -323,6 +393,8 @@ function noteOn(midi, velocity = 0.7, fromScreen = false) {
     }
   } else {
     state.stats.wrong++;
+    const p = Math.max(playedIndexAt(t), state.run.startIdx);
+    state.run.wrongIn.set(p, (state.run.wrongIn.get(p) || 0) + 1);
     state.pressed.set(midi, { ok: false, hand: null });
   }
   updateStats();
@@ -532,13 +604,19 @@ function draw() {
     c.fillRect(k.x, y0 + 3, k.w, kbH * 0.62);
   }
 
-  if (state.waiting) {
+  // Only after a real pause: the music stops for a moment before almost every
+  // note you play, and the text flashing each time is distracting.
+  const waited = state.waiting ? performance.now() - state.waitingSince - WAIT_TEXT_DELAY : -1;
+  if (waited > 0) {
     const next = nextUnhitUserEvent();
+    c.save();
+    c.globalAlpha = Math.min(1, waited / WAIT_TEXT_FADE);
     c.font = "14px system-ui, sans-serif";
     c.textAlign = "right";
     c.textBaseline = "top";
     c.fillStyle = "#c9ced8";
     c.fillText(next ? `Waiting for your ${HAND_NAME[next.hand]}…` : "", width - 10, 10);
+    c.restore();
     c.textAlign = "center";
   }
 }
@@ -813,6 +891,120 @@ function showSpeed(bpm) {
   ui.speedNeedle.hidden = false;
 }
 
+// ------------------------------------------------- results and ladder ----
+// Rounded down, so 94.96% never shows as a passing 95.0%.
+const percent = (a) => `${(Math.floor(a * 1000) / 10).toFixed(1)}%`;
+
+function duration(seconds) {
+  const s = Math.round(seconds);
+  return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}`;
+}
+
+function setTempo(bpm) {
+  ui.tempo.value = bpm;
+  state.bpm = bpm;
+  ui.tempoValue.textContent = bpm;
+  saveSettings();
+}
+
+function hideResults() {
+  ui.results.hidden = true;
+}
+
+// The card shown at the end of a run: how it went, against your best at this
+// tempo, and where it leaves you on the ladder.
+function showResults(r, outcome) {
+  const ex = currentExercise();
+  const range = ex?.tempo;
+  const bpm = `♩ = ${r.bpm}`;
+
+  ui.resultsTitle.textContent = outcome.pass ? `Passed ${bpm}${outcome.newTop ? "!" : ""}` : "Run complete";
+  ui.results.dataset.pass = outcome.pass ? (outcome.newTop ? "new" : "yes") : "no";
+  ui.resultsSub.textContent = [
+    ex?.label, HANDS_LABEL[handsKey()].toLowerCase(),
+    r.tempoChanged ? `${bpm} (changed during the run)` : bpm,
+    r.wait ? "with Wait for me" : "in time",
+    r.full ? null : `from measure ${ui.from.value}`,
+  ].filter(Boolean).join(" · ");
+
+  const rows = [
+    ["Accuracy", percent(r.accuracy)],
+    ["Right notes", `${r.hit} of ${r.notes}`],
+    ["Wrong notes", r.wrong],
+    ...(r.wait ? [] : [["Missed", r.missed]]),
+    ["Clean measures", `${r.clean} of ${r.measures}`],
+    ["Time", duration(r.seconds)],
+  ];
+  ui.resultsStats.replaceChildren(...rows.flatMap(([k, v]) => {
+    const dt = document.createElement("dt"); dt.textContent = k;
+    const dd = document.createElement("dd"); dd.textContent = v;
+    return [dt, dd];
+  }));
+
+  // Personal best, for whole runs at one tempo.
+  const kind = r.wait ? " with Wait for me" : "";
+  let best = "";
+  if (outcome.newBest && outcome.prevBest) {
+    best = `New personal best at ${bpm}${kind}: up from ${percent(outcome.prevBest.accuracy)}.`;
+  } else if (outcome.newBest) {
+    best = `Your first whole run at ${bpm}${kind}: the score to beat next time.`;
+  } else if (outcome.prevBest) {
+    best = `Your best at ${bpm}${kind}: ${percent(outcome.prevBest.accuracy)}.`;
+  }
+  ui.resultsBest.textContent = best;
+  ui.resultsBest.hidden = !best;
+
+  // The ladder.
+  const next = outcome.pass && range ? nextTempo(outcome.top, range) : null;
+  let ladder;
+  if (outcome.pass && outcome.newTop) {
+    ladder = outcome.prevTop == null ? `First step on the ladder: ${bpm}.`
+      : `Up the ladder from ♩ = ${outcome.prevTop} to ${r.bpm}.`;
+    if (range && r.bpm >= range[1]) ladder += " That's the book's top tempo: well done!";
+  } else if (outcome.pass) {
+    ladder = `Passed again. Your top tempo here is ♩ = ${outcome.top}.`;
+  } else {
+    ladder = `To pass ${bpm}: ${failReason(r)}.`;
+  }
+  if (next != null && next !== r.bpm) ladder += ` Next: ♩ = ${next}.`;
+  ui.resultsLadder.textContent = ladder;
+
+  ui.resultsNext.hidden = next == null || next === r.bpm;
+  ui.resultsNext.dataset.tempo = next ?? "";
+  ui.resultsNext.textContent = `Try ♩ = ${next}`;
+  ui.results.hidden = false;
+}
+
+// Beside the tempo slider: a dot for each step from 60 to 108, filled up to the
+// highest tempo passed, for the hands you're playing.
+function updateLadder() {
+  const ex = currentExercise();
+  const range = ex?.tempo;
+  ui.ladder.hidden = !range;
+  if (!range) return;
+  const key = handsKey();
+  const top = topTempo(progress, ex.id, key);
+  ui.ladderPips.replaceChildren(...rungs(range).map((t) => {
+    const dot = document.createElement("span");
+    if (top != null && top >= t) dot.className = "on";
+    return dot;
+  }));
+  ui.ladderText.textContent = top == null ? `${HANDS_LABEL[key]}: no tempo passed yet`
+    : `${HANDS_LABEL[key]}: passed ♩ = ${top}${top >= range[1] ? " ✓" : ""}`;
+}
+
+// The exercise menu shows each one's top tempo, for the hands you're playing.
+function updateMenuLabels() {
+  const key = handsKey();
+  for (const opt of ui.exercise.querySelectorAll("option")) {
+    const ex = EXERCISES.find((e) => e.id === opt.value);
+    if (!ex) continue;
+    const top = topTempo(progress, ex.id, key);
+    const done = top != null && ex.tempo && top >= ex.tempo[1];
+    opt.textContent = top == null ? ex.label : `${ex.label} · ♩ ${top}${done ? " ✓" : ""}`;
+  }
+}
+
 // ---------------------------------------------------------------- setup ----
 function updateStats() {
   if (!state.hands.size) { ui.stats.textContent = ""; return; }
@@ -1058,6 +1250,7 @@ async function init() {
   ui.mode.onchange = setHands;
   ui.wait.onchange = () => {
     state.wait = ui.wait.checked;
+    state.run.wait = runStarted() ? state.run.wait || state.wait : state.wait;
     state.waiting = false;
     reanchor();
     updateFollowControl();
@@ -1067,7 +1260,14 @@ async function init() {
     state.time = currentTime();
     state.bpm = parseInt(ui.tempo.value, 10);
     ui.tempoValue.textContent = state.bpm;
+    if (runStarted()) state.run.tempoChanged = true; else state.run.bpm = state.bpm;
     reanchor();
+  };
+  ui.resultsAgain.onclick = restart;
+  ui.resultsClose.onclick = hideResults;
+  ui.resultsNext.onclick = () => {
+    setTempo(Number(ui.resultsNext.dataset.tempo));
+    restart();
   };
   ui.from.onchange = restart;
   ui.midi.onclick = connectMidi;
@@ -1078,6 +1278,7 @@ async function init() {
   }
 
   document.addEventListener("keydown", (e) => {
+    if (e.key === "Escape" && !ui.results.hidden) { hideResults(); return; }
     if (e.code === "Space" && !["INPUT", "SELECT", "BUTTON"].includes(e.target.tagName)) {
       e.preventDefault();
       togglePlay();
@@ -1119,7 +1320,7 @@ async function init() {
 
 // For automated tests: play notes without a MIDI keyboard.
 window.hanonPlayer = {
-  state, noteOn, noteOff, play, pause, seek, restart,
+  state, noteOn, noteOff, play, pause, seek, restart, progress,
   get osmd() { return osmd; },
 };
 

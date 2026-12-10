@@ -8,7 +8,7 @@
   <!-- ?v= makes browsers fetch the new files after a change instead of a cached
        copy that no longer matches this page. Bump it, here and in app.js's
        import, whenever anything in player/ changes. -->
-  <link rel="stylesheet" href="player/style.css?v=3">
+  <link rel="stylesheet" href="player/style.css?v=5">
   <script src="https://cdn.jsdelivr.net/npm/opensheetmusicdisplay@3.0.0/build/opensheetmusicdisplay.min.js"
           integrity="sha384-BvGELjnvuscwJK84Xwt8yzm5PQJJNINcqI9zCpdZAnNrd8L9OAJISKpw3Vtw5nf6"
           crossorigin="anonymous"></script>
@@ -36,6 +36,8 @@
       <label title="Play ahead of the tempo and the music jumps forward to keep up with you (needs Wait for me)"><input id="follow" type="checkbox"> Follow me</label>
       <label class="tempo">♩ = <input id="tempo" type="range" min="30" max="140" value="60" list="tempo-marks"> <span id="tempo-value">60</span>
         <span id="tempo-book" hidden></span></label>
+      <span id="ladder" hidden title="The tempo ladder, from the book's first metronome mark to its second. To pass a tempo, play from measure 1 to the end with Wait for me off, without changing the tempo, at 95% accuracy or better (wrong notes count against it). Kept separately for each hand and both.">
+        <span id="ladder-pips" aria-hidden="true"></span> <span id="ladder-text"></span></span>
       <datalist id="tempo-marks"></datalist>
       <label><input id="metronome" type="checkbox"> Metronome</label>
       <label title="Show how fast you're playing compared with the tempo setting"><input id="speed-on" type="checkbox" checked> Speed meter</label>
@@ -71,6 +73,20 @@
   <div id="splitter" role="separator" aria-orientation="horizontal" aria-label="Resize the score"
        tabindex="0" title="Drag to resize the score (double-click to reset)"></div>
   <canvas id="roll"></canvas>
-  <script type="module" src="player/app.js?v=3"></script>
+  <!-- At the end of a run: how it went, your best, and the tempo ladder. -->
+  <section id="results" aria-live="polite" aria-labelledby="results-title" hidden>
+    <h2 id="results-title"></h2>
+    <p id="results-sub"></p>
+    <dl id="results-stats"></dl>
+    <p id="results-best"></p>
+    <p id="results-ladder"></p>
+    <div class="buttons">
+      <button id="results-next" class="primary" hidden></button>
+      <button id="results-again">Again</button>
+      <button id="results-close">Close</button>
+      <span class="hint">or press Space to play again</span>
+    </div>
+  </section>
+  <script type="module" src="player/app.js?v=5"></script>
 </body>
 </html>

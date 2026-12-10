@@ -246,3 +246,44 @@ button.primary:hover { filter: brightness(1.08); }
 #score-editorial[hidden] { display: none; }
 #score-editorial h4 { margin: 0 0 2px; font-size: 12px; color: #8a5a00; }
 #score-editorial p { margin: 2px 0; }
+
+/* The tempo ladder beside the tempo slider: one dot per step from 60 to 108. */
+#ladder { display: inline-flex; align-items: center; gap: 8px; color: var(--muted); font-variant-numeric: tabular-nums; }
+#ladder[hidden] { display: none; }
+#ladder-pips { display: inline-flex; gap: 3px; }
+#ladder-pips span { width: 7px; height: 7px; border-radius: 50%; background: #3a3f48; }
+#ladder-pips span.on { background: var(--accent); }
+
+/* The results card at the end of a run, over the falling notes. */
+#results {
+  position: fixed;
+  left: 50%;
+  bottom: 24px;
+  transform: translateX(-50%);
+  z-index: 20;
+  width: min(460px, calc(100vw - 32px));
+  padding: 16px 20px;
+  background: var(--panel);
+  border: 1px solid #3a3f48;
+  border-radius: 10px;
+  box-shadow: 0 8px 30px rgba(0, 0, 0, 0.5);
+}
+#results[hidden] { display: none; }
+#results[data-pass="yes"], #results[data-pass="new"] { border-color: #43b047; }
+#results h2 { margin: 0; font-size: 20px; }
+#results[data-pass="yes"] h2, #results[data-pass="new"] h2 { color: #6fd173; }
+#results p { margin: 6px 0; }
+#results-sub { color: var(--muted); }
+#results-stats {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  gap: 2px 16px;
+  margin: 12px 0;
+  font-variant-numeric: tabular-nums;
+}
+#results-stats dt { color: var(--muted); }
+#results-stats dd { margin: 0; font-weight: 600; }
+#results-best { color: var(--accent); }
+#results-best[hidden] { display: none; }
+#results .buttons { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 12px; }
+#results .hint { color: var(--muted); font-size: 13px; }

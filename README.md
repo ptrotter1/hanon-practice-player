@@ -14,8 +14,10 @@ Practise C. L. Hanon's *The Virtuoso-Pianist* in the browser: the score laid out
 - **Follow me:** play ahead of the tempo and the music keeps up with you.
 - Tempo slider marked with the book's tempo range (♩ = 60 to 108 for Parts I and II), metronome, start from any measure.
 - Counts correct, wrong and missed notes.
+- **Results after each run:** accuracy, right, wrong and missed notes, clean measures and time, against your personal best at that tempo.
+- **Tempo ladder:** the book's plan of starting at ♩ = 60 and working up to 108, in steps of 4. A run passes its tempo when it's played from measure 1 to the end with Wait for me off, without changing the tempo, at 95% accuracy or better (wrong notes count against it). Each exercise's top tempo shows in the exercise menu, kept separately for each hand and for both.
 - **Speed meter:** how fast you're actually playing, from your last few notes, against the tempo setting. Floats over the score; turn it off with its checkbox.
-- Remembers your settings in this browser, including each exercise's tempo and starting measure.
+- Remembers your settings and progress in this browser (local storage), including each exercise's tempo and starting measure. Nothing is sent anywhere.
 
 A MIDI keyboard needs a browser with Web MIDI, such as Chrome or Edge. Without one you can still listen, or click the on-screen keys.
 
