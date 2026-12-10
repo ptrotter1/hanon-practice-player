@@ -8,7 +8,7 @@
   <!-- ?v= makes browsers fetch the new files after a change instead of a cached
        copy that no longer matches this page. Bump it, here and in app.js's
        import, whenever anything in player/ changes. -->
-  <link rel="stylesheet" href="player/style.css?v=8">
+  <link rel="stylesheet" href="player/style.css?v=10">
   <script src="https://cdn.jsdelivr.net/npm/opensheetmusicdisplay@3.0.0/build/opensheetmusicdisplay.min.js"
           integrity="sha384-BvGELjnvuscwJK84Xwt8yzm5PQJJNINcqI9zCpdZAnNrd8L9OAJISKpw3Vtw5nf6"
           crossorigin="anonymous"></script>
@@ -22,6 +22,7 @@
       <button id="restart">Restart</button>
       <label>From measure <input id="from-measure" type="number" min="1" value="1"></label>
       <span id="message"></span>
+      <button id="backup" title="Save your progress to a file, or restore it from one">Backup</button>
     </div>
     <div class="row">
       <label>I play
@@ -79,6 +80,7 @@
     <h2 id="results-title"></h2>
     <p id="results-sub"></p>
     <dl id="results-stats"></dl>
+    <div id="results-evenness" hidden></div>
     <p id="results-best"></p>
     <p id="results-ladder"></p>
     <div class="buttons">
@@ -88,6 +90,26 @@
       <span id="results-hint" class="hint"></span>
     </div>
   </section>
-  <script type="module" src="player/app.js?v=8"></script>
+  <!-- Backup and restore of your progress, which lives only in this browser. -->
+  <section id="backup-panel" aria-labelledby="backup-title" hidden>
+    <h2 id="backup-title">Backup and restore</h2>
+    <p>Your progress (every run, your bests and the tempo ladder) is kept only in this browser. Clearing the browser's data for this site, or moving to another browser or computer, loses it. Save a backup file now and then; you can restore it here or in any other browser.</p>
+    <p id="backup-status"></p>
+    <div class="buttons">
+      <button id="backup-save" class="primary">Save a backup</button>
+      <button id="backup-open">Restore from a backup…</button>
+      <button id="backup-close">Close</button>
+    </div>
+    <input id="backup-file" type="file" accept=".json,application/json" hidden>
+    <div id="backup-restore" hidden>
+      <p id="backup-restore-text"></p>
+      <div class="buttons">
+        <button id="backup-restore-go" class="primary">Restore</button>
+        <button id="backup-restore-cancel">Cancel</button>
+      </div>
+    </div>
+    <p id="backup-result" aria-live="polite"></p>
+  </section>
+  <script type="module" src="player/app.js?v=10"></script>
 </body>
 </html>

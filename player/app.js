@@ -1,9 +1,10 @@
 // Hanon practice player: score (OpenSheetMusicDisplay) on top, falling notes
 // with finger numbers, an on-screen keyboard, MIDI keyboard input, and a
 // "wait for me" practice mode.
-import { parseMusicXML } from "./musicxml.js?v=8";   // ?v=: see index.html
-import { loadProgress, recordRun, topTempo, accuracy, failReason, nextTempo, rungs }
-  from "./progress.js?v=8";
+import { parseMusicXML } from "./musicxml.js?v=10";   // ?v=: see index.html
+import { loadProgress, recordRun, topTempo, accuracy, failReason, nextTempo, rungs,
+  backupFile, lastBackup, countRuns, readBackup, mergeProgress } from "./progress.js?v=10";
+import { inferFingers, analyse } from "./evenness.js?v=10";
 
 // The exercise list and the book's text for each part and exercise.
 const CATALOGUE_FILE = "scores/exercises.json";
@@ -40,7 +41,12 @@ const ui = {
   results: $("results"), resultsTitle: $("results-title"), resultsSub: $("results-sub"),
   resultsStats: $("results-stats"), resultsBest: $("results-best"), resultsLadder: $("results-ladder"),
   resultsNext: $("results-next"), resultsAgain: $("results-again"), resultsClose: $("results-close"),
-  resultsHint: $("results-hint"),
+  resultsHint: $("results-hint"), resultsEvenness: $("results-evenness"),
+  backup: $("backup"), backupPanel: $("backup-panel"), backupStatus: $("backup-status"),
+  backupSave: $("backup-save"), backupOpen: $("backup-open"), backupClose: $("backup-close"),
+  backupFile: $("backup-file"), backupRestore: $("backup-restore"),
+  backupRestoreText: $("backup-restore-text"), backupRestoreGo: $("backup-restore-go"),
+  backupRestoreCancel: $("backup-restore-cancel"), backupResult: $("backup-result"),
 };
 
 const state = {
@@ -195,6 +201,7 @@ function seek(beat) {
   const noteStart = beat + LEAD_IN;   // notes before this are skipped
   for (const e of state.events) {
     e.missed = false;
+    e.pressMs = null;
     e.hit = e.start < noteStart && state.hands.has(e.hand);
     e.skipped = e.hit;
   }
@@ -302,12 +309,15 @@ function finish() {
     bpm: run.bpm, full: run.full, wait: run.wait, tempoChanged: run.tempoChanged,
     notes: counted.length, hit: state.stats.hit, wrong: state.stats.wrong, missed: state.stats.missed,
     clean, measures: allHit.size, seconds: run.ms / 1000,
+    evenness: analyse(counted.filter((e) => e.hit && e.pressMs != null).map((e) => (
+      { hand: e.hand, finger: e.fingerGuess, beat: e.start, ms: e.pressMs, vel: e.vel }))),
   };
   result.accuracy = accuracy(result);
   const outcome = recordRun(progress, state.exerciseId, handsKey(), result);
   showResults(result, outcome);
   updateLadder();
   updateMenuLabels();
+  updateBackupStatus();
 }
 
 // ------------------------------------------------------------- the run ----
@@ -348,7 +358,9 @@ const currentExercise = () => EXERCISES.find((e) => e.id === state.exerciseId);
 const voices = new Map();
 const keysDown = new Set();
 
-function noteOn(midi, velocity = 0.7, fromScreen = false) {
+// at: when the key went down (performance.now() time); a MIDI message carries
+// its own, a little earlier than the page gets to it.
+function noteOn(midi, velocity = 0.7, fromScreen = false, at = performance.now()) {
   // A key can't be struck again before it's released, so a second note-on for
   // a held key is the same press delivered twice (e.g. over two MIDI ports).
   if (keysDown.has(midi)) return;
@@ -378,6 +390,8 @@ function noteOn(midi, velocity = 0.7, fromScreen = false) {
   }
   if (match) {
     match.hit = true;
+    match.pressMs = at;
+    match.vel = fromScreen ? null : velocity;   // the on-screen keys have no touch
     state.stats.hit++;
     showNoteName(match);
     speedNote(match.start, performance.now());
@@ -444,10 +458,10 @@ async function connectMidi() {
   }
 }
 
-function onMidiMessage({ data }) {
+function onMidiMessage({ data, timeStamp }) {
   const [status, note, vel] = data;
   const cmd = status & 0xf0;
-  if (cmd === 0x90 && vel > 0) noteOn(note, vel / 127);
+  if (cmd === 0x90 && vel > 0) noteOn(note, vel / 127, false, timeStamp > 0 ? timeStamp : performance.now());
   else if (cmd === 0x80 || (cmd === 0x90 && vel === 0)) noteOff(note);
   else if (cmd === 0xb0 && note === 64) onPedal(vel >= 64);   // sustain pedal
 }
@@ -1011,6 +1025,7 @@ function showResults(r, outcome) {
     ...(r.wait ? [] : [["Missed", r.missed]]),
     ["Clean measures", `${r.clean} of ${r.measures}`],
     ["Time", duration(r.seconds)],
+    ["Evenness", r.evenness?.score != null ? `${r.evenness.score} / 100` : "–"],
   ];
   ui.resultsStats.replaceChildren(...rows.flatMap(([k, v]) => {
     const dt = document.createElement("dt"); dt.textContent = k;
@@ -1028,8 +1043,15 @@ function showResults(r, outcome) {
   } else if (outcome.prevBest) {
     best = `Your best at ${bpm}${kind}: ${percent(outcome.prevBest.accuracy)}.`;
   }
+  if (outcome.newEvenness && outcome.prevEvenness != null) {
+    best += ` New best evenness: ${r.evenness.score}, up from ${outcome.prevEvenness}.`;
+  } else if (outcome.prevEvenness != null) {
+    best += ` Best evenness: ${outcome.prevEvenness}.`;
+  }
+  best = best.trim();
   ui.resultsBest.textContent = best;
   ui.resultsBest.hidden = !best;
+  showEvenness(r.evenness);
 
   // The ladder.
   const next = outcome.pass && range ? nextTempo(outcome.top, range) : null;
@@ -1053,6 +1075,50 @@ function showResults(r, outcome) {
     : `Sustain pedal: try ♩ = ${next} · Space: again at ${bpm}`;
   ui.results.hidden = false;
   resultsShownAt = performance.now();
+}
+
+// How even the run was, and each finger's timing and loudness against the
+// rest of its hand (evenness.js).
+const ORDINAL = ["", "1st", "2nd", "3rd", "4th", "5th"];
+const signed = (x, unit = "") => `${x > 0 ? "+" : x < 0 ? "−" : ""}${Math.abs(x)}${unit}`;
+
+function showEvenness(ev) {
+  const el = ui.resultsEvenness;
+  el.hidden = !ev;
+  if (!ev) { el.replaceChildren(); return; }
+  const make = (tag, text, cls) => {
+    const x = document.createElement(tag);
+    if (text != null) x.textContent = text;
+    if (cls) x.className = cls;
+    return x;
+  };
+  const parts = [`Timing: within ±${Math.round(ev.timingMs)} ms of even`];
+  parts.push(ev.loudnessPct != null ? `loudness: ±${Math.round(ev.loudnessPct)}%`
+    : "loudness needs a MIDI keyboard");
+  const out = [make("p", parts.join(" · "))];
+  for (const [hand, h] of Object.entries(ev.hands)) {
+    const table = make("table", null, "fingers");
+    const head = make("tr");
+    head.append(make("th", HANDS_LABEL[hand]), ...[1, 2, 3, 4, 5].map((f) => make("th", String(f))));
+    const timing = make("tr"), loud = make("tr");
+    timing.append(make("th", "Timing (ms)"));
+    loud.append(make("th", "Loudness"));
+    for (let f = 1; f <= 5; f++) {
+      const s = h.fingers[f];
+      const weak = ev.weakest?.hand === hand && ev.weakest.finger === f ? "weak" : "";
+      timing.append(make("td", s.late != null ? signed(Math.round(s.late)) : "–", weak));
+      loud.append(make("td", s.loud != null ? signed(Math.round(100 * s.loud), "%") : "–", weak));
+    }
+    table.append(head, timing, loud);
+    out.push(table);
+  }
+  const w = ev.weakest;
+  if (w) {
+    const how = [w.late > 0 ? `${Math.round(w.late)} ms behind` : null,
+      w.loud < 0 ? `${Math.round(-100 * w.loud)}% softer` : null].filter(Boolean).join(" and ");
+    out.push(make("p", `Weakest: ${HANDS_LABEL[w.hand].toLowerCase()}, ${ORDINAL[w.finger]} finger (${how} than the others).`, "weakest"));
+  }
+  el.replaceChildren(...out);
 }
 
 // Beside the tempo slider: a dot for each step from 60 to 108, filled up to the
@@ -1104,6 +1170,7 @@ async function loadExercise(ex) {
   const score = parseMusicXML(text);
   state.score = score;
   state.events = score.events;
+  inferFingers(score.events, score.played);   // for the evenness of each finger
   ui.title.textContent = `${score.title}${score.composer ? " — " + score.composer : ""}`;
   // This exercise's saved tempo and starting measure, else the score's own.
   state.exerciseId = ex.id;
@@ -1350,6 +1417,7 @@ async function init() {
     restart();
   };
   ui.from.onchange = restart;
+  setUpBackup();
   ui.midi.onclick = connectMidi;
   // Save after each control's own handler has run.
   ui.speedOn.addEventListener("change", updateSpeedVisibility);
@@ -1358,6 +1426,7 @@ async function init() {
   }
 
   document.addEventListener("keydown", (e) => {
+    if (e.key === "Escape" && !ui.backupPanel.hidden) { closeBackup(); return; }
     if (e.key === "Escape" && !ui.results.hidden) { hideResults(); return; }
     if (e.code === "Space" && !["INPUT", "SELECT", "BUTTON"].includes(e.target.tagName)) {
       e.preventDefault();
@@ -1396,6 +1465,102 @@ async function init() {
   }).observe(ui.scoreWrap);
   loadExercise(ex).catch((err) => { ui.message.textContent = "Couldn't load the score: " + err.message; });
   requestAnimationFrame(tick);
+}
+
+// ---- Backup and restore (progress.js) ----
+
+const BACKUP_NUDGE_RUNS = 20;   // runs not backed up before the button gets a dot
+const plural = (n, word) => `${n} ${word}${n === 1 ? "" : "s"}`;
+const longDate = (t) => new Date(t).toLocaleDateString(undefined, { day: "numeric", month: "short", year: "numeric" });
+
+function ago(t) {
+  const day = (d) => Math.floor((d.getTime() - d.getTimezoneOffset() * 60000) / 86400000);
+  const days = day(new Date()) - day(new Date(t));
+  return days <= 0 ? "today" : days === 1 ? "yesterday" : `${days} days ago (${longDate(t)})`;
+}
+
+function updateBackupStatus() {
+  const last = lastBackup();
+  const { runs, newer, exercises } = countRuns(progress, last);
+  let text;
+  if (!runs) text = "Nothing to back up yet: no runs played.";
+  else if (!last) text = `Not backed up yet: ${plural(runs, "run")} in ${plural(exercises, "exercise")}.`;
+  else text = `Last backup saved ${ago(last)}. ${newer ? `${plural(newer, "run")} since then.` : "Nothing new since."}`;
+  ui.backupStatus.textContent = text;
+  const due = newer >= BACKUP_NUDGE_RUNS;
+  ui.backup.classList.toggle("due", due);
+  ui.backup.title = due ? `${plural(newer, "run")} not backed up. Save your progress to a file, or restore it from one`
+    : "Save your progress to a file, or restore it from one";
+}
+
+function openBackup() {
+  hideResults();
+  ui.backupRestore.hidden = true;
+  ui.backupResult.textContent = "";
+  updateBackupStatus();
+  ui.backupPanel.hidden = false;
+  ui.backupSave.focus();
+}
+
+function closeBackup() {
+  ui.backupPanel.hidden = true;
+  ui.backup.focus();
+}
+
+function backupMessage(text, kind) {
+  ui.backupResult.textContent = text;
+  ui.backupResult.className = kind;
+}
+
+function setUpBackup() {
+  let pending = null;   // the backup read from the chosen file, until restored
+  ui.backup.onclick = () => (ui.backupPanel.hidden ? openBackup() : closeBackup());
+  ui.backupClose.onclick = closeBackup;
+  ui.backupSave.onclick = () => {
+    const { name, text } = backupFile(progress);
+    const url = URL.createObjectURL(new Blob([text], { type: "application/json" }));
+    const a = Object.assign(document.createElement("a"), { href: url, download: name });
+    document.body.append(a);
+    a.click();
+    a.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 10000);
+    updateBackupStatus();
+    backupMessage(`Saved ${name} to your downloads. Keep it somewhere safe, such as cloud storage.`, "ok");
+  };
+  ui.backupOpen.onclick = () => { ui.backupFile.value = ""; ui.backupFile.click(); };
+  ui.backupFile.onchange = async () => {
+    const file = ui.backupFile.files[0];
+    if (!file) return;
+    ui.backupRestore.hidden = true;
+    pending = null;
+    try {
+      pending = readBackup(await file.text());
+    } catch (err) {
+      backupMessage(err.message, "error");
+      return;
+    }
+    const { runs, exercises } = countRuns(pending.progress);
+    if (!runs && !exercises) { backupMessage("This backup has no progress in it.", "error"); return; }
+    backupMessage("", "");
+    ui.backupRestoreText.textContent = `${pending.saved ? `Backup saved ${longDate(pending.saved)}` : "Backup"}: `
+      + `${plural(runs, "run")} in ${plural(exercises, "exercise")}. Restoring adds its runs to the ones here `
+      + "and keeps the better of each best and top tempo. Nothing here is lost.";
+    ui.backupRestore.hidden = false;
+    ui.backupRestoreGo.focus();
+  };
+  ui.backupRestoreCancel.onclick = () => { pending = null; ui.backupRestore.hidden = true; };
+  ui.backupRestoreGo.onclick = () => {
+    if (!pending) return;
+    const { added } = mergeProgress(progress, pending.progress);
+    pending = null;
+    ui.backupRestore.hidden = true;
+    updateLadder();
+    updateMenuLabels();
+    updateBackupStatus();
+    backupMessage(added ? `Restored: ${plural(added, "run")} added.`
+      : "Restored. Its runs were all here already; any better bests in it are kept.", "ok");
+  };
+  updateBackupStatus();
 }
 
 // For automated tests: play notes without a MIDI keyboard.

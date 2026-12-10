@@ -16,9 +16,11 @@ Practise C. L. Hanon's *The Virtuoso-Pianist* in the browser: the score laid out
 - Tempo slider marked with the book's tempo range (♩ = 60 to 108 for Parts I and II), metronome, start from any measure.
 - Counts correct, wrong and missed notes.
 - **Results after each run:** accuracy, right, wrong and missed notes, clean measures and time, against your personal best at that tempo. Press the sustain pedal to go on without leaving the keyboard: after a pass it starts the next tempo on the ladder, otherwise it plays again.
+- **Evenness score:** how evenly your notes come, in time and in loudness, out of 100, with each finger's timing (ms ahead or behind its neighbours) and loudness (from your keyboard's velocity) and your weakest finger: what Hanon's exercises are for. Each note is compared with a line through the notes around it, so speeding up or slowing down gradually doesn't count against you, and it works with Wait for me too. Fingers the book doesn't print are worked out from the ones it does.
 - **Tempo ladder:** the book's plan of starting at ♩ = 60 and working up to 108, in steps of 4. A run passes its tempo when it's played from measure 1 to the end with Wait for me off, without changing the tempo, at 95% accuracy or better (wrong notes count against it). Each exercise's top tempo shows in the exercise menu, kept separately for each hand and for both.
 - **Speed meter:** how fast you're actually playing, from your last few notes, against the tempo setting. Floats over the score; turn it off with its checkbox.
 - Remembers your settings and progress in this browser (local storage), including each exercise's tempo and starting measure. Nothing is sent anywhere.
+- **Backup and restore:** since progress lives only in this browser, the Backup button saves it to a file and restores it from one, here or in another browser. Restoring merges: it adds the backup's runs to the ones already there and keeps the better of each best and top tempo, so nothing is lost. The button gets a dot after 20 runs that haven't been backed up.
 
 A MIDI keyboard needs a browser with Web MIDI, such as Chrome or Edge. Without one you can still listen, or click the on-screen keys.
 

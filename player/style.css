@@ -312,3 +312,60 @@ button.primary:hover { filter: brightness(1.08); }
   80% { opacity: 1; }
   100% { opacity: 0; }
 }
+
+/* Evenness on the results card: each finger's timing and loudness. */
+#results { max-height: calc(100vh - 48px); overflow-y: auto; }
+#results-evenness[hidden] { display: none; }
+
+/* Backup and restore: a panel under the header's Backup button. The button
+   gets a dot when many runs haven't been backed up. */
+#backup { margin-left: auto; position: relative; }
+#backup.due::after {
+  content: "";
+  position: absolute;
+  top: -3px;
+  right: -3px;
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+  background: var(--accent);
+}
+#backup-panel {
+  position: fixed;
+  top: 56px;
+  right: 16px;
+  z-index: 21;
+  width: min(440px, calc(100vw - 32px));
+  max-height: calc(100vh - 72px);
+  overflow-y: auto;
+  padding: 16px 20px;
+  background: var(--panel);
+  border: 1px solid #3a3f48;
+  border-radius: 10px;
+  box-shadow: 0 8px 30px rgba(0, 0, 0, 0.5);
+}
+#backup-panel[hidden], #backup-restore[hidden] { display: none; }
+#backup-panel h2 { margin: 0 0 8px; font-size: 18px; }
+#backup-panel p { margin: 8px 0; color: var(--muted); }
+#backup-status { color: var(--text) !important; }
+#backup-restore { margin-top: 12px; padding-top: 4px; border-top: 1px solid #3a3f48; }
+#backup-restore-text { color: var(--text) !important; }
+#backup-panel .buttons { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 10px; }
+#backup-result:empty { display: none; }
+#backup-result.ok { color: #6fd173 !important; }
+#backup-result.error { color: #ff8a80 !important; }
+#results-evenness p { margin: 6px 0; }
+#results-evenness table.fingers {
+  border-collapse: collapse;
+  table-layout: fixed;          /* the same columns for both hands */
+  width: 26em;
+  margin: 6px 0 8px;
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+}
+#results-evenness th, #results-evenness td { padding: 1px 8px; text-align: right; }
+#results-evenness th:first-child { width: 8.5em; text-align: left; color: var(--muted); font-weight: normal; padding-left: 0; }
+#results-evenness tr:first-child th:first-child { color: var(--text); font-weight: 600; }
+#results-evenness tr:first-child th { color: var(--muted); font-weight: 600; }
+#results-evenness td.weak { color: var(--accent); font-weight: 700; }
+#results-evenness .weakest { color: var(--accent); }
