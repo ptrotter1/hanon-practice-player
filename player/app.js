@@ -1,9 +1,9 @@
 // Hanon practice player: score (OpenSheetMusicDisplay) on top, falling notes
 // with finger numbers, an on-screen keyboard, MIDI keyboard input, and a
 // "wait for me" practice mode.
-import { parseMusicXML } from "./musicxml.js?v=5";   // ?v=: see index.html
+import { parseMusicXML } from "./musicxml.js?v=6";   // ?v=: see index.html
 import { loadProgress, recordRun, topTempo, accuracy, failReason, nextTempo, rungs }
-  from "./progress.js?v=5";
+  from "./progress.js?v=6";
 
 // The exercise list and the book's text for each part and exercise.
 const CATALOGUE_FILE = "scores/exercises.json";
@@ -39,6 +39,7 @@ const ui = {
   results: $("results"), resultsTitle: $("results-title"), resultsSub: $("results-sub"),
   resultsStats: $("results-stats"), resultsBest: $("results-best"), resultsLadder: $("results-ladder"),
   resultsNext: $("results-next"), resultsAgain: $("results-again"), resultsClose: $("results-close"),
+  resultsHint: $("results-hint"),
 };
 
 const state = {
@@ -446,6 +447,24 @@ function onMidiMessage({ data }) {
   const cmd = status & 0xf0;
   if (cmd === 0x90 && vel > 0) noteOn(note, vel / 127);
   else if (cmd === 0x80 || (cmd === 0x90 && vel === 0)) noteOff(note);
+  else if (cmd === 0xb0 && note === 64) onPedal(vel >= 64);   // sustain pedal
+}
+
+// The sustain pedal answers the results card without taking your hands off
+// the keyboard: after a pass it starts the next tempo on the ladder, otherwise
+// it starts the same run again. (Hanon's exercises use no pedal.)
+const PEDAL_GUARD_MS = 600;   // a press this soon after the card appears was
+                              // already on its way: it doesn't count
+let pedalDown = false;
+let resultsShownAt = 0;
+
+function onPedal(down) {
+  if (down === pedalDown) return;   // only a change counts: a repeated message isn't a new press
+  pedalDown = down;
+  if (!down || ui.results.hidden || performance.now() - resultsShownAt < PEDAL_GUARD_MS) return;
+  if (!ui.resultsNext.hidden) setTempo(Number(ui.resultsNext.dataset.tempo));
+  restart();
+  play();
 }
 
 // ------------------------------------------------------- keyboard layout ----
@@ -972,7 +991,10 @@ function showResults(r, outcome) {
   ui.resultsNext.hidden = next == null || next === r.bpm;
   ui.resultsNext.dataset.tempo = next ?? "";
   ui.resultsNext.textContent = `Try ♩ = ${next}`;
+  ui.resultsHint.textContent = ui.resultsNext.hidden ? "Sustain pedal or Space: play again"
+    : `Sustain pedal: try ♩ = ${next} · Space: again at ${bpm}`;
   ui.results.hidden = false;
+  resultsShownAt = performance.now();
 }
 
 // Beside the tempo slider: a dot for each step from 60 to 108, filled up to the
@@ -1320,7 +1342,7 @@ async function init() {
 
 // For automated tests: play notes without a MIDI keyboard.
 window.hanonPlayer = {
-  state, noteOn, noteOff, play, pause, seek, restart, progress,
+  state, noteOn, noteOff, onMidiMessage, play, pause, seek, restart, progress,
   get osmd() { return osmd; },
 };
 
