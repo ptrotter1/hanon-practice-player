@@ -8,7 +8,8 @@ Practise C. L. Hanon's *The Virtuoso-Pianist* in the browser: the score laid out
 
 - Shows the score as the book prints it, with a cursor that follows the music.
 - **The book's text:** each exercise's heading and instructions above the music and its footnotes below, as printed.
-- Falling notes with finger numbers above an on-screen keyboard.
+- Falling notes with finger numbers above an on-screen keyboard. Untick **Falling notes** to hide them and the keyboard and give the whole window to the score.
+- **Mark my notes** (on unless you turn it off): the notes you play are coloured on the score as you go, green when played right, orange when you found it after a wrong key, red when missed, and they stay until you start again. A repeated measure starts clean each time through. A wrong key also shows for a moment as a red × on the staff at the pitch you played, beside the note you were meant to play.
 - **Note names** (optional): when you play a note on a beat correctly, its name (C, D, E…) shows beside the staff for a moment, above it for the right hand and below it for the left, to help you learn to read the notes. Only your own notes are named, not the hand the computer plays. The score files themselves keep only what the book prints.
 - Listen, or play the right hand, the left hand or both; the computer plays the other hand.
 - **Wait for me:** the music stops until you play the right notes.

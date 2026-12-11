@@ -105,6 +105,10 @@ button.primary:hover { filter: brightness(1.08); }
   touch-action: none;
 }
 
+/* "Falling notes" unticked: the score fills the window. */
+body.no-roll #roll, body.no-roll #splitter { display: none; }
+body.no-roll #score-wrap { flex: 1 1 auto; }
+
 #tempo-book { color: var(--muted); font-size: 13px; }
 
 /* "No MIDI keyboard" warning, shown the first time Play is pressed without one. */
@@ -311,6 +315,23 @@ button.primary:hover { filter: brightness(1.08); }
   0% { opacity: 0; }
   4% { opacity: 1; }
   80% { opacity: 1; }
+  100% { opacity: 0; }
+}
+
+/* "Mark my notes": a wrong key, shown for a moment as a red × on the staff. */
+.ghost-note {
+  position: absolute;
+  z-index: 3;
+  pointer-events: none;
+  overflow: visible;
+  filter: drop-shadow(0 0 1px #fff) drop-shadow(0 0 1px #fff);
+  animation-name: ghost-note;
+  animation-timing-function: linear;
+  animation-fill-mode: forwards;
+}
+@keyframes ghost-note {           /* in at once, then fades over the last third */
+  0% { opacity: 1; }
+  67% { opacity: 1; }
   100% { opacity: 0; }
 }
 

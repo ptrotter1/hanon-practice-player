@@ -8,7 +8,7 @@
   <!-- ?v= makes browsers fetch the new files after a change instead of a cached
        copy that no longer matches this page. Bump it, here and in app.js's
        import, whenever anything in player/ changes. -->
-  <link rel="stylesheet" href="player/style.css?v=11">
+  <link rel="stylesheet" href="player/style.css?v=13">
   <script src="https://cdn.jsdelivr.net/npm/opensheetmusicdisplay@3.0.0/build/opensheetmusicdisplay.min.js"
           integrity="sha384-BvGELjnvuscwJK84Xwt8yzm5PQJJNINcqI9zCpdZAnNrd8L9OAJISKpw3Vtw5nf6"
           crossorigin="anonymous"></script>
@@ -42,6 +42,8 @@
       <datalist id="tempo-marks"></datalist>
       <label><input id="metronome" type="checkbox"> Metronome</label>
       <label title="Show how fast you're playing compared with the tempo setting"><input id="speed-on" type="checkbox" checked> Speed meter</label>
+      <label title="Show the falling notes and the on-screen keyboard below the score"><input id="roll-on" type="checkbox" checked> Falling notes</label>
+      <label title="Mark the notes you play on the score: green when right, orange when found after a wrong key, red when missed. A wrong key shows for a moment as a red × at the pitch you played. The marks stay until you start again."><input id="marks-on" type="checkbox" checked> Mark my notes</label>
       <label title="After you play a note on a beat correctly, show its name beside the staff for a moment"><input id="note-names" type="checkbox"> Note names</label>
       <label title="Turn on if your keyboard makes no sound of its own"><input id="sound-mine" type="checkbox"> Sound for my keyboard</label>
       <button id="midi">Connect MIDI keyboard</button>
@@ -49,7 +51,7 @@
       <span id="stats"></span>
     </div>
     <div id="notice" role="alert" hidden>
-      <span>No MIDI keyboard is connected. Connect one to play along, or click the on-screen keys.</span>
+      <span>No MIDI keyboard is connected. Connect one to play along<span id="notice-keys">, or click the on-screen keys</span>.</span>
       <button id="notice-connect" class="primary">Connect MIDI keyboard</button>
       <button id="notice-play">Play anyway</button>
     </div>
@@ -110,6 +112,6 @@
     </div>
     <p id="backup-result" aria-live="polite"></p>
   </section>
-  <script type="module" src="player/app.js?v=11"></script>
+  <script type="module" src="player/app.js?v=13"></script>
 </body>
 </html>

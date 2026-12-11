@@ -1,10 +1,10 @@
 // Hanon practice player: score (OpenSheetMusicDisplay) on top, falling notes
 // with finger numbers, an on-screen keyboard, MIDI keyboard input, and a
 // "wait for me" practice mode.
-import { parseMusicXML } from "./musicxml.js?v=11";   // ?v=: see index.html
+import { parseMusicXML } from "./musicxml.js?v=13";   // ?v=: see index.html
 import { loadProgress, recordRun, topTempo, accuracy, failReason, nextTempo, rungs,
-  backupFile, lastBackup, countRuns, readBackup, mergeProgress } from "./progress.js?v=11";
-import { inferFingers, analyse } from "./evenness.js?v=11";
+  backupFile, lastBackup, countRuns, readBackup, mergeProgress } from "./progress.js?v=13";
+import { inferFingers, analyse } from "./evenness.js?v=13";
 
 // The exercise list and the book's text for each part and exercise.
 const CATALOGUE_FILE = "scores/exercises.json";
@@ -35,7 +35,7 @@ const ui = {
   tempoMarks: $("tempo-marks"), tempoBook: $("tempo-book"),
   scoreText: $("score-text"), scoreEnd: $("score-end"), scoreNotes: $("score-notes"), scoreEditorial: $("score-editorial"),
   notice: $("notice"), noticeConnect: $("notice-connect"), noticePlay: $("notice-play"),
-  noteNames: $("note-names"),
+  noteNames: $("note-names"), rollOn: $("roll-on"), marksOn: $("marks-on"),
   speedOn: $("speed-on"), speed: $("speed"), speedValue: $("speed-value"), speedNeedle: $("speed-needle"), speedVerdict: $("speed-verdict"),
   ladder: $("ladder"), ladderPips: $("ladder-pips"), ladderText: $("ladder-text"),
   results: $("results"), resultsTitle: $("results-title"), resultsSub: $("results-sub"),
@@ -201,6 +201,7 @@ function seek(beat) {
   const noteStart = beat + LEAD_IN;   // notes before this are skipped
   for (const e of state.events) {
     e.missed = false;
+    e.slipped = false;
     e.pressMs = null;
     e.hit = e.start < noteStart && state.hands.has(e.hand);
     e.skipped = e.hit;
@@ -216,6 +217,7 @@ function seek(beat) {
   state.lastPlayed = -Infinity;
   state.pressed.clear();
   keysDown.clear();
+  marksReset();
   if (state.playing) reanchor();
   speedReset();
   updateStats();
@@ -282,10 +284,11 @@ function tick() {
       // Playing along at tempo: notes not played in time are missed.
       for (const e of state.userEvents) {
         if (e.start > t - LATE) break;
-        if (!e.hit && !e.missed) { e.missed = true; state.stats.missed++; updateStats(); }
+        if (!e.hit && !e.missed) { e.missed = true; state.stats.missed++; markNote(e); updateStats(); }
       }
     }
     if (!state.waiting) state.time = t;
+    if (state.hands.size) enterPlayed(playedIndexAt(state.time));
     schedule(state.time);
     if (state.time > state.score.totalBeats + 0.5) finish();
   }
@@ -393,6 +396,7 @@ function noteOn(midi, velocity = 0.7, fromScreen = false, at = performance.now()
     match.pressMs = at;
     match.vel = fromScreen ? null : velocity;   // the on-screen keys have no touch
     state.stats.hit++;
+    markNote(match);
     showNoteName(match);
     speedNote(match.start, performance.now());
     state.lastPlayed = Math.max(state.lastPlayed, match.start);
@@ -410,6 +414,8 @@ function noteOn(midi, velocity = 0.7, fromScreen = false, at = performance.now()
     }
   } else {
     state.stats.wrong++;
+    const target = wrongTarget(midi, t - late);
+    if (target) { target.slipped = true; showGhost(midi, target); }
     const p = Math.max(playedIndexAt(t), state.run.startIdx);
     state.run.wrongIn.set(p, (state.run.wrongIn.get(p) || 0) + 1);
     state.pressed.set(midi, { ok: false, hand: null });
@@ -542,7 +548,7 @@ function roundRect(c, x, y, w, h, r) {
 }
 
 function draw() {
-  if (!layout) return;
+  if (!layout || !ui.rollOn.checked) return;
   const c = ctx2d;
   const { width, fallH, kbH, keys } = layout;
   const t = state.time;
@@ -732,6 +738,8 @@ function renderScore() {
   osmd.render();
   for (const note of marginNotes) makeRoomFor(note);
   placeMarginNotes();
+  buildNoteIndex();
+  repaintMarks();   // the redraw made new noteheads
   osmd.cursor.show();   // the redraw resets the cursor; syncCursor() moves it back
   cursorPos = null;
   state.stopIdx = -1;
@@ -889,15 +897,8 @@ function showNoteName(e) {
 // just beyond whatever the library drew above (or below) the staff there.
 function noteNamePosition(e) {
   const gm = osmd.GraphicSheet?.MeasureList[e.wm]?.[e.staff - 1];
-  if (!gm) return null;
-  let note = null;
-  for (const se of gm.staffEntries) {
-    if (Math.abs(se.relInMeasureTimestamp.RealValue * 4 - e.onset) > 1e-6) continue;
-    for (const ve of se.graphicalVoiceEntries) {
-      for (const n of ve.notes) if (n.sourceNote.Pitch && n.sourceNote.halfTone + 12 === e.midi) note = n;
-    }
-  }
-  if (!note) return null;
+  const note = noteIndex.get(eventKey(e));
+  if (!gm || !note) return null;
   const line = gm.ParentStaffLine;
   const lines = line.SkyBottomLineCalculator;
   const origin = line.PositionAndShape.AbsolutePosition;
@@ -910,6 +911,177 @@ function noteNamePosition(e) {
   }
   const bottom = Math.max(line.StaffHeight ?? 4, lines.getBottomLineMaxInRange(from, to));
   return { x: x * u, y: (origin.y + bottom + NAME_GAP) * u };
+}
+
+// ------------------------------------------------------------ note marks ----
+// With "Mark my notes" ticked, the notes you play are coloured on the score
+// as you go: green when played right, orange when found after a wrong key
+// (it was the note due when you pressed the wrong one), red when missed.
+// They stay until the run starts again; a measure played again (a repeat)
+// starts clean, so they always show its latest time through. A wrong key
+// also shows for a moment as a red × on the staff at the pitch you played,
+// beside the note you were meant to play. Like the note names, these are the
+// player's, drawn over the score.
+const MARK_COLOR = { hit: "#1e9446", slip: "#e07b00", missed: "#d93636" };
+const GHOST_COLOR = "#d93636";
+const GHOST_MS = 1500;       // a wrong key's × shows this long, fading at the end
+const GHOST_MAX_LEDGER = 4;  // further from the staff than this: an arrow points on
+
+let noteIndex = new Map();   // "measure:staff:onset:midi" -> the library's note
+const marks = new Map();     // the same key -> "hit" | "slip" | "missed"
+const markPass = new Map();  // written measure -> the latest played measure begun
+
+const noteKey = (wm, staff, onset, midi) => `${wm}:${staff}:${Math.round(onset * 960)}:${midi}`;
+const eventKey = (e) => noteKey(e.wm, e.staff, e.onset, e.midi);
+
+// Every note drawn, so the one for a note played can be found at once.
+function buildNoteIndex() {
+  noteIndex = new Map();
+  (osmd.GraphicSheet?.MeasureList || []).forEach((staves, wm) => staves?.forEach((gm, s) => {
+    for (const se of gm?.staffEntries || []) {
+      const onset = se.relInMeasureTimestamp.RealValue * 4;
+      for (const ve of se.graphicalVoiceEntries) {
+        for (const n of ve.notes) {
+          if (n.sourceNote.Pitch) noteIndex.set(noteKey(wm, s + 1, onset, n.sourceNote.halfTone + 12), n);
+        }
+      }
+    }
+  }));
+}
+
+function paintMark(key) {
+  const note = noteIndex.get(key);
+  const heads = note?.getNoteheadSVGs?.() || [];
+  // A chord's notes share their heads' drawing: pick this note's own.
+  const head = heads.length > 1 ? heads[note.vfnoteIndex] : heads[0];
+  if (!head) return;
+  const mark = ui.marksOn.checked ? marks.get(key) : null;
+  head.style.fill = head.style.stroke = mark ? MARK_COLOR[mark] : "";
+}
+
+function repaintMarks() {
+  for (const key of marks.keys()) paintMark(key);
+}
+
+function markNote(e) {
+  enterPlayed(e.played);
+  if ((markPass.get(e.wm) ?? -1) > e.played) return;   // its measure is being played again
+  const key = eventKey(e);
+  marks.set(key, e.missed ? "missed" : e.slipped ? "slip" : "hit");
+  paintMark(key);
+}
+
+// As a measure begins again (a repeat), the marks from last time go.
+function enterPlayed(p) {
+  const pl = state.score.played[p];
+  if (!pl || (markPass.get(pl.wm) ?? -1) >= p) return;
+  const again = markPass.has(pl.wm);
+  markPass.set(pl.wm, p);
+  if (!again) return;
+  for (const key of [...marks.keys()]) {
+    if (key.startsWith(pl.wm + ":")) { marks.delete(key); paintMark(key); }
+  }
+}
+
+function marksReset() {
+  const keys = [...marks.keys()];
+  marks.clear();
+  markPass.clear();
+  for (const key of keys) paintMark(key);
+  removeGhosts();
+}
+
+function updateMarksVisibility() {
+  repaintMarks();
+  if (!ui.marksOn.checked) removeGhosts();
+}
+
+const removeGhosts = () => ui.score.querySelectorAll(".ghost-note").forEach((el) => el.remove());
+
+// The note a wrong key was meant to be: the first note due that isn't played
+// yet (the one the music waits for, with Wait for me). With two due at once
+// (a chord, or both hands), the nearer in pitch, so a slip shows on its own
+// hand's staff.
+function wrongTarget(midi, from) {
+  const u = state.userEvents;
+  let best = null;
+  for (let i = state.userIdx; i < u.length; i++) {
+    const e = u[i];
+    if (e.hit || e.missed || e.start < from) continue;
+    if (best && e.start > best.start + 1e-6) break;
+    if (!best || Math.abs(e.midi - midi) < Math.abs(best.midi - midi)) best = e;
+  }
+  return best;
+}
+
+// Staff steps: the position of a pitch on the staff, counting lines and spaces.
+const LETTERS = "CDEFGAB";
+const ALTER_OF = { "♯": 1, "♭": -1, "𝄪": 2, "𝄫": -2 };
+const WHITE_STEP = { 0: 0, 2: 1, 4: 2, 5: 3, 7: 4, 9: 5, 11: 6 };
+
+function writtenStep(e) {   // as the note is written, e.g. B♭ is on B's line
+  const alter = ALTER_OF[e.name.slice(1)] || 0;
+  return (Math.floor((e.midi - alter) / 12) - 1) * 7 + LETTERS.indexOf(e.name[0]);
+}
+
+function keyStep(midi) {    // a black key as the sharp of the white key below
+  const sharp = !((midi % 12) in WHITE_STEP);
+  const white = sharp ? midi - 1 : midi;
+  return { step: (Math.floor(white / 12) - 1) * 7 + WHITE_STEP[white % 12], sharp };
+}
+
+function showGhost(midi, target) {
+  if (!ui.marksOn.checked || !osmd) return;
+  const note = noteIndex.get(eventKey(target));
+  const pageEl = ui.score.querySelector("[id^=osmdCanvasPage]");
+  if (!note || !pageEl) return;
+  const u = unitPx();
+  const top = note.parentVoiceEntry.parentStaffEntry.parentMeasure.ParentStaffLine.PositionAndShape.AbsolutePosition.y;
+  const pos = note.PositionAndShape.AbsolutePosition;   // the notehead's middle
+  const { step, sharp } = keyStep(midi);
+  // Half staff spaces down from the top line (the lines are at 0, 2 … 8),
+  // counted from the written note, so it's right under an 8va too.
+  let k = Math.round((pos.y - top) * 2) - (step - writtenStep(target));
+  let arrow = "";
+  if (k < -2 * GHOST_MAX_LEDGER - 1) { k = -2 * GHOST_MAX_LEDGER - 1; arrow = "↑"; }
+  if (k > 8 + 2 * GHOST_MAX_LEDGER + 1) { k = 8 + 2 * GHOST_MAX_LEDGER + 1; arrow = "↓"; }
+
+  // Drawn in a box from 7 spaces above the staff to 7 below, beside the
+  // note: where a second in a chord would go.
+  const NS = "http://www.w3.org/2000/svg";
+  const W = 6, ABOVE = 7, H = 4 + 2 * ABOVE;
+  const svg = document.createElementNS(NS, "svg");
+  svg.setAttribute("class", "ghost-note");
+  // One at a time beside a note: another wrong key for it replaces the last.
+  const key = eventKey(target);
+  for (const old of pageEl.querySelectorAll(".ghost-note")) if (old.dataset.key === key) old.remove();
+  svg.dataset.key = key;
+  svg.setAttribute("width", W * u);
+  svg.setAttribute("height", H * u);
+  const cx = W / 2 * u;
+  const x = (pos.x + (sharp ? 2.3 : 1.4)) * u;
+  svg.style.left = `${x - cx}px`;
+  svg.style.top = `${(top - ABOVE) * u}px`;
+  svg.style.animationDuration = `${GHOST_MS}ms`;
+  const y = (kk) => (ABOVE + kk / 2) * u;
+  const add = (tag, attrs, text) => {
+    const el = document.createElementNS(NS, tag);
+    for (const [a, v] of Object.entries(attrs)) el.setAttribute(a, v);
+    if (text) el.textContent = text;
+    svg.append(el);
+  };
+  const stroke = { stroke: GHOST_COLOR, "stroke-linecap": "round" };
+  const ledger = (kk) => add("line", { ...stroke, x1: cx - 1.1 * u, x2: cx + 1.1 * u, y1: y(kk), y2: y(kk), "stroke-width": Math.max(1, 0.13 * u) });
+  for (let kk = -2; kk >= k; kk -= 2) ledger(kk);
+  for (let kk = 10; kk <= k; kk += 2) ledger(kk);
+  const r = 0.42 * u, sw = Math.max(1.5, 0.24 * u);
+  add("line", { ...stroke, x1: cx - r, y1: y(k) - r, x2: cx + r, y2: y(k) + r, "stroke-width": sw });
+  add("line", { ...stroke, x1: cx - r, y1: y(k) + r, x2: cx + r, y2: y(k) - r, "stroke-width": sw });
+  const label = { fill: GHOST_COLOR, "text-anchor": "middle", "dominant-baseline": "central", "font-size": 1.7 * u, "font-weight": 700 };
+  if (sharp) add("text", { ...label, x: cx - 1.15 * u, y: y(k) }, "♯");
+  if (arrow) add("text", { ...label, x: cx, y: y(k) + (arrow === "↑" ? -1.3 : 1.3) * u }, arrow);
+  svg.addEventListener("animationend", () => svg.remove());
+  pageEl.append(svg);
 }
 
 // ----------------------------------------------------------- speed meter ----
@@ -1202,6 +1374,7 @@ async function loadExercise(ex) {
     const { xml, notes } = takeMarginNotes(text);
     marginNotes = notes;
     forcedBreaks = [];
+    marks.clear();    // the old exercise's
     await osmd.load(xml);
     renderScore();
   } else {
@@ -1256,7 +1429,7 @@ function setupSplitter() {
   });
   // Keep a saved height sensible when the window gets smaller.
   window.addEventListener("resize", () => {
-    if (ui.scoreWrap.style.flexBasis) setScoreHeight(ui.scoreWrap.offsetHeight, false);
+    if (ui.scoreWrap.style.flexBasis && ui.rollOn.checked) setScoreHeight(ui.scoreWrap.offsetHeight, false);
   });
 }
 
@@ -1340,11 +1513,21 @@ function showExerciseText(ex) {
   ui.tempoBook.textContent = ex.tempo ? `(book: ${ex.tempo[0]} to ${ex.tempo[1]})` : "";
 }
 
+// ------------------------------------------------------- falling notes ----
+// With "Falling notes" unticked, the falling notes, the on-screen keyboard and
+// the splitter above them are hidden, and the score takes the whole window.
+function updateRollVisibility() {
+  const on = ui.rollOn.checked;
+  document.body.classList.toggle("no-roll", !on);
+  $("notice-keys").hidden = !on;   // no on-screen keys to click
+  if (on) { resize(); draw(); }
+}
+
 // -------------------------------------------------------------- settings ----
 // Practice settings survive a reload. Tempo and starting measure are kept for
 // each exercise, since each one is worked up from 60 to 108 on its own.
 const SETTINGS_KEY = "hanon.settings";
-const TOGGLES = ["wait", "follow", "metronome", "soundMine", "speedOn", "noteNames"];
+const TOGGLES = ["wait", "follow", "metronome", "soundMine", "speedOn", "noteNames", "rollOn", "marksOn"];
 
 function readSettings() {
   let saved = null;
@@ -1371,6 +1554,7 @@ function restoreSettings() {
   if ([...ui.mode.options].some((o) => o.value === settings.mode)) ui.mode.value = settings.mode;
   for (const k of TOGGLES) if (typeof settings[k] === "boolean") ui[k].checked = settings[k];
   state.wait = ui.wait.checked;
+  updateRollVisibility();
 }
 
 async function init() {
@@ -1423,7 +1607,9 @@ async function init() {
   ui.midi.onclick = connectMidi;
   // Save after each control's own handler has run.
   ui.speedOn.addEventListener("change", updateSpeedVisibility);
-  for (const el of [ui.exercise, ui.mode, ui.wait, ui.follow, ui.metronome, ui.soundMine, ui.speedOn, ui.noteNames, ui.tempo, ui.from]) {
+  ui.rollOn.addEventListener("change", updateRollVisibility);
+  ui.marksOn.addEventListener("change", updateMarksVisibility);
+  for (const el of [ui.exercise, ui.mode, ui.wait, ui.follow, ui.metronome, ui.soundMine, ui.speedOn, ui.noteNames, ui.rollOn, ui.marksOn, ui.tempo, ui.from]) {
     el.addEventListener("change", saveSettings);
   }
 
