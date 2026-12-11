@@ -15,7 +15,8 @@ Practise C. L. Hanon's *The Virtuoso-Pianist* in the browser: the score laid out
 - **Wait for me:** the music stops until you play the right notes. Playing both hands, it waits for both: until each hand has played its note, a key for a later note counts as a wrong one.
 - **Follow me:** play ahead of the tempo and the music keeps up with you.
 - Tempo slider marked with the book's tempo range for each exercise (♩ = 60 to 108 for most; 40 to 72 for Nos. 32, 33 and 35), metronome, start from any measure.
-- **⚙ Options** holds what you set once and leave: Falling notes, Mark my notes, Note names, Sound for my keyboard, and backup.
+- **⚙ Options** holds what you set once and leave: Paper pages, Falling notes, Mark my notes, Note names, Sound for my keyboard, and backup.
+- **Paper pages** (optional): the score printed on sheets of paper laid out as the book's pages, with the book's page turns, the exercise's words at the top of its first sheet and its footnotes at the foot of its last. Two sheets side by side when the window is wide enough, one above the other when it isn't; a one-page exercise is one sheet, centred. Music too long for its sheet is shrunk to fit, as a printer would.
 - The keyboard button's light turns green when a MIDI keyboard is connected. Once you've allowed MIDI, the page connects by itself on later visits.
 - Counts correct, wrong and missed notes.
 - **Results after each run:** accuracy, right, wrong and missed notes, clean measures and time, against your personal best at that tempo. Press the sustain pedal to go on without leaving the keyboard: after a pass it starts the next tempo on the ladder, otherwise it plays again.
@@ -88,6 +89,7 @@ Text that belongs at a place in the music, such as *ascending* or the note at th
     "exercises": [{
       "id": "01", "number": 1, "file": "scores/Hanon-01.musicxml",
       "tempo": [60, 108],          // the book's double metronome mark
+      "pageBreaks": [24],          // optional: measures that start a new page in the book
       "fingers": "3-4",            // optional: the fingers the book says it trains
       "heading": "Turning the thumb under.",  // optional: a heading the book prints over it
       "text": ["The exercise's own instructions"],

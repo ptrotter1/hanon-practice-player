@@ -20,6 +20,7 @@
           "number": 1,
           "file": "scores/Hanon-01.musicxml",
           "tempo": [60, 108],
+          "pageBreaks": [24],
           "text": [
             "Stretch between the fifth and fourth fingers of the left hand in ascending, and the fifth and fourth fingers of the right hand in descending."
           ],
@@ -229,6 +230,7 @@
           "number": 21,
           "file": "scores/Hanon-21.musicxml",
           "tempo": [60, 108],
+          "pageBreaks": [15],
           "text": [
             "Observe, that the work done by the 3rd, 4th and 5th fingers of the left hand in the first beat of each measure **(A)** is repeated inversely by the same fingers of the right hand in the third beat of the same measure **(B)**."
           ]
@@ -238,6 +240,7 @@
           "number": 22,
           "file": "scores/Hanon-22.musicxml",
           "tempo": [60, 108],
+          "pageBreaks": [15],
           "text": [
             "Same object as No. 21. (3-4-5)"
           ],
@@ -249,31 +252,36 @@
           "id": "23",
           "number": 23,
           "file": "scores/Hanon-23.musicxml",
-          "tempo": [60, 108]
+          "tempo": [60, 108],
+          "pageBreaks": [15]
         },
         {
           "id": "24",
           "number": 24,
           "file": "scores/Hanon-24.musicxml",
-          "tempo": [60, 108]
+          "tempo": [60, 108],
+          "pageBreaks": [15]
         },
         {
           "id": "25",
           "number": 25,
           "file": "scores/Hanon-25.musicxml",
-          "tempo": [60, 108]
+          "tempo": [60, 108],
+          "pageBreaks": [15]
         },
         {
           "id": "26",
           "number": 26,
           "file": "scores/Hanon-26.musicxml",
-          "tempo": [60, 108]
+          "tempo": [60, 108],
+          "pageBreaks": [15]
         },
         {
           "id": "27",
           "number": 27,
           "file": "scores/Hanon-27.musicxml",
           "tempo": [60, 108],
+          "pageBreaks": [15],
           "text": [
             "(1-2-3-4-5): Prepares the 4th and 5th fingers for the trill given further on."
           ]
@@ -282,13 +290,15 @@
           "id": "28",
           "number": 28,
           "file": "scores/Hanon-28.musicxml",
-          "tempo": [60, 108]
+          "tempo": [60, 108],
+          "pageBreaks": [15]
         },
         {
           "id": "29",
           "number": 29,
           "file": "scores/Hanon-29.musicxml",
           "tempo": [60, 108],
+          "pageBreaks": [15],
           "text": [
             "(1-2-3-4-5) Preparation for the Trill, for all five fingers."
           ]
@@ -298,6 +308,7 @@
           "number": 30,
           "file": "scores/Hanon-30.musicxml",
           "tempo": [60, 108],
+          "pageBreaks": [15],
           "text": [
             "Trill alternating between **1-2** and **4-5**."
           ]
@@ -307,6 +318,7 @@
           "number": 31,
           "file": "scores/Hanon-31.musicxml",
           "tempo": [60, 108],
+          "pageBreaks": [24],
           "fingers": "1-2-3-4-5, and extensions"
         },
         {
@@ -373,6 +385,7 @@
           "number": 38,
           "file": "scores/Hanon-38.musicxml",
           "tempo": [60, 108],
+          "pageBreaks": [33],
           "text": [
             "Preparatory exercise for the study of scales."
           ]

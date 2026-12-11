@@ -1,10 +1,10 @@
 // Hanon practice player: score (OpenSheetMusicDisplay) on top, falling notes
 // with finger numbers, an on-screen keyboard, MIDI keyboard input, and a
 // "wait for me" practice mode.
-import { parseMusicXML } from "./musicxml.js?v=16";   // ?v=: see index.html
+import { parseMusicXML } from "./musicxml.js?v=17";   // ?v=: see index.html
 import { loadProgress, recordRun, topTempo, accuracy, failReason, nextTempo, rungs,
-  backupFile, lastBackup, countRuns, readBackup, mergeProgress } from "./progress.js?v=16";
-import { inferFingers, analyse } from "./evenness.js?v=16";
+  backupFile, lastBackup, countRuns, readBackup, mergeProgress } from "./progress.js?v=17";
+import { inferFingers, analyse } from "./evenness.js?v=17";
 
 // The exercise list and the book's text for each part and exercise.
 const CATALOGUE_FILE = "scores/exercises.json";
@@ -37,7 +37,7 @@ const ui = {
   tempoMarks: $("tempo-marks"),
   scoreText: $("score-text"), scoreEnd: $("score-end"), scoreNotes: $("score-notes"), scoreEditorial: $("score-editorial"),
   notice: $("notice"), noticeConnect: $("notice-connect"), noticePlay: $("notice-play"),
-  noteNames: $("note-names"), rollOn: $("roll-on"), marksOn: $("marks-on"),
+  noteNames: $("note-names"), rollOn: $("roll-on"), marksOn: $("marks-on"), paperOn: $("paper-on"),
   ladder: $("ladder"), ladderPips: $("ladder-pips"), ladderText: $("ladder-text"),
   results: $("results"), resultsTitle: $("results-title"), resultsSub: $("results-sub"),
   resultsStats: $("results-stats"), resultsBest: $("results-best"), resultsLadder: $("results-ladder"),
@@ -706,6 +706,7 @@ function moveCursorTo(m, s) {
     cursorPos = nm === cursorPos.m ? { m: nm, s: cursorPos.s + 1 } : { m: nm, s: 0 };
   }
   cursor.update();
+  offsetCursor();
   scrollScoreToCursor();
 }
 
@@ -746,14 +747,149 @@ function takeMarginNotes(text) {
 function renderScore() {
   for (const m of forcedBreaks) m.printNewSystemXml = false;
   forcedBreaks = [];
-  osmd.render();
-  for (const note of marginNotes) makeRoomFor(note);
+  // On paper, music too long for its sheet is laid out again a little smaller
+  // until it fits, as a printer shrinks a page to fit the paper.
+  for (let units = PAGE_UNITS, tries = 0; ; units *= PAGE_SHRINK, tries++) {
+    placeBookText(false);   // out of the old pages before they go
+    setUpPages(units);
+    osmd.render();
+    for (const note of marginNotes) makeRoomFor(note);
+    finishPages();
+    if (!ui.paperOn.checked || tries >= PAGE_SHRINK_TRIES || !pagesOverflow()) break;
+  }
   placeMarginNotes();
   buildNoteIndex();
   repaintMarks();   // the redraw made new noteheads
   osmd.cursor.show();   // the redraw resets the cursor; syncCursor() moves it back
+  offsetCursor();
   cursorPos = null;
   state.stopIdx = -1;
+}
+
+// ---------------------------------------------------------- paper pages ----
+// With "Paper pages" ticked, the score is printed on sheets of paper laid out
+// as the book's pages: its page turns (pageBreaks in the catalogue), the
+// exercise's words at the top of the first sheet and its footnotes at the
+// foot of the last. Two sheets side by side when the window is wide enough,
+// otherwise one above the other; a one-page exercise is one sheet, centred,
+// the same size. Each sheet is a page the library draws: the page format is
+// made very tall so it never turns a page itself, and each page is then
+// trimmed to its music. A sheet is laid out the same at any size, only scaled.
+const PAPER_RATIO = 11 / 8.5;   // the book's page: US letter
+const PAGE_UNITS = 150;         // a sheet's width, in the library's units
+const PAGE_SHRINK = 1.08;       // too long for its sheet: 8% more units across, so smaller
+const PAGE_SHRINK_TRIES = 6;    // at most this many times (about 60% more)
+const PAGE_MARGIN = 12;         // its side margins, in the same units
+const PAGE_TOP = 8;             // the space above the music, in the same units
+const SHEET_GAP = 24;           // px between the sheets and around them
+const SHEET_MIN = 560;          // px: two sheets this wide must fit side by side
+const SHEET_MAX = 980;          // px: the widest a sheet gets
+let plainMargins = null;        // the library's own page margins, for the plain score
+
+function sheetWidth() {
+  const avail = ui.scoreWrap.clientWidth;
+  const two = (avail - 3 * SHEET_GAP) / 2;
+  return Math.floor(Math.min(SHEET_MAX, two >= SHEET_MIN ? two : avail - 2 * SHEET_GAP));
+}
+
+// Before drawing: the page size, margins, scale and the book's page turns.
+function setUpPages(units = PAGE_UNITS) {
+  const rules = osmd.EngravingRules;
+  plainMargins ??= { left: rules.PageLeftMargin, right: rules.PageRightMargin, top: rules.PageTopMargin };
+  const paper = ui.paperOn.checked;
+  ui.score.classList.toggle("paper", paper);
+  ui.scoreWrap.classList.toggle("paper", paper);
+  for (const m of osmd.Sheet.SourceMeasures) m.printNewPageXml = false;
+  rules.NewPageAtXMLNewPageAttribute = paper;
+  if (!paper) {
+    rules.PageLeftMargin = plainMargins.left;
+    rules.PageRightMargin = plainMargins.right;
+    rules.PageTopMargin = plainMargins.top;
+    osmd.setPageFormat("Endless");
+    osmd.zoom = 0.7;
+    ui.score.style.width = "";
+    return;
+  }
+  const w = sheetWidth();
+  osmd.zoom = w / (units * 10);
+  ui.score.style.width = `${w}px`;   // the library takes the page width from its container
+  rules.PageLeftMargin = rules.PageRightMargin = PAGE_MARGIN;
+  rules.PageTopMargin = PAGE_TOP;
+  osmd.setCustomPageFormat(w, w * 20);
+  for (const n of currentExercise()?.pageBreaks || []) {
+    const i = state.score.written.findIndex((m) => m.number === String(n));
+    if (osmd.Sheet.SourceMeasures[i]) osmd.Sheet.SourceMeasures[i].printNewPageXml = true;
+  }
+}
+
+// After drawing: trim each page to its music, size the sheets, and put the
+// book's words on them.
+function finishPages() {
+  const pages = osmd.GraphicSheet.MusicPages;
+  if (!ui.paperOn.checked) return;
+  ui.score.style.width = "";
+  const u = unitPx();
+  const w = sheetWidth();
+  const css = ui.score.style;
+  css.setProperty("--sheet-w", `${w}px`);
+  css.setProperty("--sheet-h", `${Math.round(w * PAPER_RATIO)}px`);
+  css.setProperty("--page-margin", `${PAGE_MARGIN * u}px`);
+  css.setProperty("--paper-scale", String(osmd.zoom / 0.7));
+  pages.forEach((page, i) => {
+    const svg = $(`osmdCanvasPage${i + 1}`)?.querySelector("svg");
+    if (!svg) return;
+    const bottom = Math.max(...page.MusicSystems.map((sys) =>
+      sys.PositionAndShape.AbsolutePosition.y + sys.PositionAndShape.BorderMarginBottom));
+    const h = Math.ceil((bottom + PAGE_TOP / 2) * u);
+    const [x, y, vw] = svg.getAttribute("viewBox").split(/\s+/).map(Number);
+    svg.setAttribute("height", h);
+    svg.setAttribute("viewBox", `${x} ${y} ${vw} ${h / osmd.zoom}`);
+  });
+  placeBookText(true);
+}
+
+// A sheet made taller than the paper by what's on it.
+function pagesOverflow() {
+  const paper = Math.round(sheetWidth() * PAPER_RATIO);
+  return [...ui.score.querySelectorAll("[id^=osmdCanvasPage]")].some((el) => el.getBoundingClientRect().height > paper + 1);
+}
+
+// The book's words: above and below the score, or on paper at the top of the
+// first sheet and the foot of the last.
+function placeBookText(onPages) {
+  const pages = onPages ? [...ui.score.querySelectorAll("[id^=osmdCanvasPage]")] : [];
+  if (pages.length) {
+    pages[0].prepend(ui.scoreText);
+    pages.at(-1).append(ui.scoreEnd, ui.scoreNotes, ui.scoreEditorial);
+  } else {
+    ui.score.before(ui.scoreText);
+    ui.score.after(ui.scoreEnd, ui.scoreNotes, ui.scoreEditorial);
+  }
+}
+
+// The page a measure is drawn on, and where its drawing starts within it: on
+// paper the first sheet has the book's words above the music.
+function pageOf(gm) {
+  const i = Math.max(0, osmd.GraphicSheet.MusicPages.indexOf(gm?.ParentMusicSystem?.Parent));
+  const el = $(`osmdCanvasPage${i + 1}`);
+  return el ? { el, ...drawingOffset(el) } : null;
+}
+
+// Where a page's drawing starts within its element (an <svg> has no offsetTop).
+function drawingOffset(pageEl) {
+  const svg = pageEl.querySelector("svg");
+  if (!svg) return { dx: 0, dy: 0 };
+  const a = pageEl.getBoundingClientRect(), b = svg.getBoundingClientRect();
+  return { dx: b.left - a.left, dy: b.top - a.top };
+}
+
+// The library places the cursor as if the music started at the top of its
+// page: below the book's words, move it down to match.
+function offsetCursor() {
+  const el = osmd.cursor.cursorElement;
+  if (!el?.parentElement) return;
+  const { dy } = drawingOffset(el.parentElement);
+  if (dy) el.style.top = `${parseFloat(el.style.top) + dy}px`;
 }
 
 const unitPx = () => osmd.zoom * 10;   // the library's units are 10px at zoom 1
@@ -781,8 +917,12 @@ function makeRoomFor(note) {
   const sources = osmd.Sheet.SourceMeasures;
   const total = sources.length;
   if (!room || room.px >= marginNeed() || note.index !== total - 1) return;
-  const systems = () => osmd.GraphicSheet.MusicPages.flatMap((p) => p.MusicSystems);
-  const capacity = Math.max(...systems().map((sys) => sys.GraphicalMeasures.length));
+  // Only the last page's lines are laid out again (on paper the book's page
+  // turns stay where they are): its bars run from its first to the end.
+  const first = Math.max(0, sources.findLastIndex((m) => m.printNewPageXml));
+  const systems = () => osmd.GraphicSheet.MusicPages.at(-1).MusicSystems;
+  const capacity = Math.max(...osmd.GraphicSheet.MusicPages.flatMap((p) => p.MusicSystems)
+    .map((sys) => sys.GraphicalMeasures.length));
 
   // Estimate: the most bars that can end the last line with room to spare.
   const { line } = room;
@@ -798,11 +938,12 @@ function makeRoomFor(note) {
 
   let extraLines = 0;
   for (let tries = 0; tries < 10 && lastCount >= 1; tries++) {
-    const rest = total - lastCount;
+    const rest = total - first - lastCount;
+    if (rest < 0) break;
     const lines = Math.max(1, Math.ceil(rest / capacity)) + extraLines;
     const sizes = [];
     for (let left = rest, n = lines; n > 0; n--) { const size = Math.ceil(left / n); sizes.push(size); left -= size; }
-    setLineBreaks(sizes);
+    setLineBreaks(sizes, first);
     osmd.render();
     if (systems().length > lines + 1) { extraLines++; continue; }   // a line overflowed
     room = marginRoom(note);
@@ -813,12 +954,13 @@ function makeRoomFor(note) {
   osmd.render();
 }
 
-// Break the lines after the given numbers of bars (the rest form the last line).
-function setLineBreaks(sizes) {
+// Break the lines after the given numbers of bars, counting from bar first
+// (the rest form the last line).
+function setLineBreaks(sizes, first = 0) {
   for (const m of forcedBreaks) m.printNewSystemXml = false;
   forcedBreaks = [];
   const sources = osmd.Sheet.SourceMeasures;
-  let i = 0;
+  let i = first;
   for (const size of sizes) {
     i += size;
     const source = sources[i];
@@ -830,9 +972,7 @@ function setLineBreaks(sizes) {
 }
 
 function placeMarginNotes() {
-  const pageEl = ui.score.querySelector("[id^=osmdCanvasPage]");
   ui.score.querySelectorAll(".margin-note").forEach((el) => el.remove());
-  if (!pageEl) return;
   const u = unitPx();
   const scale = osmd.zoom / 0.7;
   for (const note of marginNotes) {
@@ -842,6 +982,8 @@ function placeMarginNotes() {
     el.lang = "en";   // lets the browser hyphenate, as the book does ("stop-ping")
     el.textContent = note.text;
     el.style.fontSize = `${11 * scale}px`;
+    const page = pageOf(room?.gm || osmd.GraphicSheet.MeasureList[note.index]?.[0]);
+    if (!page) continue;
     if (room && room.px >= marginNeed() * 0.8) {
       const pos = room.gm.PositionAndShape;
       el.style.left = `${(pos.AbsolutePosition.x + pos.Size.width) * u + MARGIN_NOTE_GAP * scale}px`;
@@ -858,7 +1000,9 @@ function placeMarginNotes() {
       el.style.left = `${right - parseFloat(el.style.width)}px`;
       el.style.top = `${pos.AbsolutePosition.y * u - 34 * scale}px`;
     }
-    pageEl.append(el);
+    el.style.left = `${parseFloat(el.style.left) + page.dx}px`;
+    el.style.top = `${parseFloat(el.style.top) + page.dy}px`;
+    page.el.append(el);
   }
 }
 
@@ -890,8 +1034,7 @@ const onBeat = (e) => Math.abs(e.onset - Math.round(e.onset)) < 1e-6;
 
 function showNoteName(e) {
   if (!ui.noteNames.checked || !osmd || !onBeat(e)) return;
-  const pageEl = ui.score.querySelector("[id^=osmdCanvasPage]");
-  const pos = pageEl && noteNamePosition(e);
+  const pos = noteNamePosition(e);
   if (!pos) return;
   const el = document.createElement("div");
   el.className = `note-name ${e.hand === "R" ? "above" : "below"}`;
@@ -901,7 +1044,7 @@ function showNoteName(e) {
   el.style.fontSize = `${15 * osmd.zoom / 0.7}px`;
   el.style.animationDuration = `${NAME_SHOW_MS + NAME_FADE_MS}ms`;
   el.addEventListener("animationend", () => el.remove());
-  pageEl.append(el);
+  pos.page.el.append(el);
 }
 
 // Where the name goes, in px within the score page: centred over the notehead,
@@ -909,7 +1052,8 @@ function showNoteName(e) {
 function noteNamePosition(e) {
   const gm = osmd.GraphicSheet?.MeasureList[e.wm]?.[e.staff - 1];
   const note = noteIndex.get(eventKey(e));
-  if (!gm || !note) return null;
+  const page = pageOf(gm);
+  if (!gm || !note || !page) return null;
   const line = gm.ParentStaffLine;
   const lines = line.SkyBottomLineCalculator;
   const origin = line.PositionAndShape.AbsolutePosition;
@@ -918,10 +1062,10 @@ function noteNamePosition(e) {
   const u = unitPx();
   if (e.hand === "R") {
     const top = Math.min(0, lines.getSkyLineMinInRange(from, to));
-    return { x: x * u, y: (origin.y + top - NAME_GAP) * u };
+    return { page, x: x * u + page.dx, y: (origin.y + top - NAME_GAP) * u + page.dy };
   }
   const bottom = Math.max(line.StaffHeight ?? 4, lines.getBottomLineMaxInRange(from, to));
-  return { x: x * u, y: (origin.y + bottom + NAME_GAP) * u };
+  return { page, x: x * u + page.dx, y: (origin.y + bottom + NAME_GAP) * u + page.dy };
 }
 
 // ------------------------------------------------------------ note marks ----
@@ -1044,8 +1188,9 @@ function keyStep(midi) {    // a black key as the sharp of the white key below
 function showGhost(midi, target) {
   if (!ui.marksOn.checked || !osmd) return;
   const note = noteIndex.get(eventKey(target));
-  const pageEl = ui.score.querySelector("[id^=osmdCanvasPage]");
-  if (!note || !pageEl) return;
+  const page = note && pageOf(note.parentVoiceEntry.parentStaffEntry.parentMeasure);
+  if (!page) return;
+  const pageEl = page.el;
   const u = unitPx();
   const top = note.parentVoiceEntry.parentStaffEntry.parentMeasure.ParentStaffLine.PositionAndShape.AbsolutePosition.y;
   const pos = note.PositionAndShape.AbsolutePosition;   // the notehead's middle
@@ -1071,8 +1216,8 @@ function showGhost(midi, target) {
   svg.setAttribute("height", H * u);
   const cx = W / 2 * u;
   const x = (pos.x + (sharp ? 2.3 : 1.4)) * u;
-  svg.style.left = `${x - cx}px`;
-  svg.style.top = `${(top - ABOVE) * u}px`;
+  svg.style.left = `${x - cx + page.dx}px`;
+  svg.style.top = `${(top - ABOVE) * u + page.dy}px`;
   svg.style.animationDuration = `${GHOST_MS}ms`;
   const y = (kk) => (ABOVE + kk / 2) * u;
   const add = (tag, attrs, text) => {
@@ -1321,6 +1466,7 @@ async function loadExercise(ex) {
     marginNotes = notes;
     forcedBreaks = [];
     marks.clear();    // the old exercise's
+    placeBookText(false);
     await osmd.load(xml);
     renderScore();
   } else {
@@ -1472,7 +1618,7 @@ function updateRollVisibility() {
 // Practice settings survive a reload. Tempo and starting measure are kept for
 // each exercise, since each one is worked up from 60 to 108 on its own.
 const SETTINGS_KEY = "hanon.settings";
-const TOGGLES = ["wait", "follow", "metronome", "soundMine", "noteNames", "rollOn", "marksOn"];
+const TOGGLES = ["wait", "follow", "metronome", "soundMine", "noteNames", "rollOn", "marksOn", "paperOn"];
 
 function readSettings() {
   let saved = null;
@@ -1559,7 +1705,8 @@ async function init() {
   // Save after each control's own handler has run.
   ui.rollOn.addEventListener("change", updateRollVisibility);
   ui.marksOn.addEventListener("change", updateMarksVisibility);
-  for (const el of [ui.exercise, ui.mode, ui.wait, ui.follow, ui.metronome, ui.soundMine, ui.noteNames, ui.rollOn, ui.marksOn, ui.tempo, ui.from]) {
+  ui.paperOn.addEventListener("change", () => { if (osmd && state.score) { renderScore(); ui.scoreWrap.scrollTop = 0; } });
+  for (const el of [ui.exercise, ui.mode, ui.wait, ui.follow, ui.metronome, ui.soundMine, ui.noteNames, ui.rollOn, ui.marksOn, ui.paperOn, ui.tempo, ui.from]) {
     el.addEventListener("change", saveSettings);
   }
 
