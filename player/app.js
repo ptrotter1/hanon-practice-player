@@ -1,10 +1,10 @@
 // Hanon practice player: score (OpenSheetMusicDisplay) on top, falling notes
 // with finger numbers, an on-screen keyboard, MIDI keyboard input, and a
 // "wait for me" practice mode.
-import { parseMusicXML } from "./musicxml.js?v=13";   // ?v=: see index.html
+import { parseMusicXML } from "./musicxml.js?v=14";   // ?v=: see index.html
 import { loadProgress, recordRun, topTempo, accuracy, failReason, nextTempo, rungs,
-  backupFile, lastBackup, countRuns, readBackup, mergeProgress } from "./progress.js?v=13";
-import { inferFingers, analyse } from "./evenness.js?v=13";
+  backupFile, lastBackup, countRuns, readBackup, mergeProgress } from "./progress.js?v=14";
+import { inferFingers, analyse } from "./evenness.js?v=14";
 
 // The exercise list and the book's text for each part and exercise.
 const CATALOGUE_FILE = "scores/exercises.json";
@@ -380,10 +380,14 @@ function noteOn(midi, velocity = 0.7, fromScreen = false, at = performance.now()
   const t = currentTime();
   const follow = following();
   // Normally a note may be played a little ahead of the music. Following, it
-  // may be any distance ahead as long as it's (about) the next note to play:
-  // the window starts from the first note not played yet, not from the music.
-  const first = follow ? nextUnhitUserEvent() : null;
-  const limit = (first ? Math.max(first.start, t) : t) + EARLY;
+  // may be any distance ahead as long as it's the next note to play: the
+  // window starts from the first note not played yet, not from the music.
+  // Waiting, only the notes due now count, in both hands, until they're all
+  // played: a key for a later note is a wrong key till then, so one hand
+  // can't get ahead of the other.
+  const first = state.wait ? nextUnhitUserEvent() : null;
+  let limit = (follow && first ? Math.max(first.start, t) : t) + EARLY;
+  if (first) limit = Math.min(limit, first.start + 1e-6);
   const late = state.wait ? Infinity : LATE;
   let match = null;
   for (let i = state.userIdx; i < state.userEvents.length; i++) {

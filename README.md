@@ -12,7 +12,7 @@ Practise C. L. Hanon's *The Virtuoso-Pianist* in the browser: the score laid out
 - **Mark my notes** (on unless you turn it off): the notes you play are coloured on the score as you go, green when played right, orange when you found it after a wrong key, red when missed, and they stay until you start again. A repeated measure starts clean each time through. A wrong key also shows for a moment as a red × on the staff at the pitch you played, beside the note you were meant to play.
 - **Note names** (optional): when you play a note on a beat correctly, its name (C, D, E…) shows beside the staff for a moment, above it for the right hand and below it for the left, to help you learn to read the notes. Only your own notes are named, not the hand the computer plays. The score files themselves keep only what the book prints.
 - Listen, or play the right hand, the left hand or both; the computer plays the other hand.
-- **Wait for me:** the music stops until you play the right notes.
+- **Wait for me:** the music stops until you play the right notes. Playing both hands, it waits for both: until each hand has played its note, a key for a later note counts as a wrong one.
 - **Follow me:** play ahead of the tempo and the music keeps up with you.
 - Tempo slider marked with the book's tempo range for each exercise (♩ = 60 to 108 for most; 40 to 72 for Nos. 32, 33 and 35), metronome, start from any measure.
 - Counts correct, wrong and missed notes.
