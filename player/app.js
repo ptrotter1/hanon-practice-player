@@ -1,10 +1,10 @@
 // Hanon practice player: score (OpenSheetMusicDisplay) on top, falling notes
 // with finger numbers, an on-screen keyboard, MIDI keyboard input, and a
 // "wait for me" practice mode.
-import { parseMusicXML } from "./musicxml.js?v=14";   // ?v=: see index.html
+import { parseMusicXML } from "./musicxml.js?v=16";   // ?v=: see index.html
 import { loadProgress, recordRun, topTempo, accuracy, failReason, nextTempo, rungs,
-  backupFile, lastBackup, countRuns, readBackup, mergeProgress } from "./progress.js?v=14";
-import { inferFingers, analyse } from "./evenness.js?v=14";
+  backupFile, lastBackup, countRuns, readBackup, mergeProgress } from "./progress.js?v=16";
+import { inferFingers, analyse } from "./evenness.js?v=16";
 
 // The exercise list and the book's text for each part and exercise.
 const CATALOGUE_FILE = "scores/exercises.json";
@@ -29,14 +29,15 @@ const $ = (id) => document.getElementById(id);
 const ui = {
   exercise: $("exercise"), play: $("play"), restart: $("restart"), mode: $("mode"),
   wait: $("wait"), follow: $("follow"), tempo: $("tempo"), tempoValue: $("tempo-value"), metronome: $("metronome"),
-  soundMine: $("sound-mine"), from: $("from-measure"), midi: $("midi"), midiStatus: $("midi-status"),
+  soundMine: $("sound-mine"), from: $("from-measure"), midi: $("midi"),
   stats: $("stats"), score: $("score"), scoreWrap: $("score-wrap"), canvas: $("roll"),
-  message: $("message"), title: $("title"), splitter: $("splitter"),
-  tempoMarks: $("tempo-marks"), tempoBook: $("tempo-book"),
+  message: $("message"), splitter: $("splitter"),
+  options: $("options"), optionsPanel: $("options-panel"), optionsClose: $("options-close"),
+  optionsBackupStatus: $("options-backup-status"),
+  tempoMarks: $("tempo-marks"),
   scoreText: $("score-text"), scoreEnd: $("score-end"), scoreNotes: $("score-notes"), scoreEditorial: $("score-editorial"),
   notice: $("notice"), noticeConnect: $("notice-connect"), noticePlay: $("notice-play"),
   noteNames: $("note-names"), rollOn: $("roll-on"), marksOn: $("marks-on"),
-  speedOn: $("speed-on"), speed: $("speed"), speedValue: $("speed-value"), speedNeedle: $("speed-needle"), speedVerdict: $("speed-verdict"),
   ladder: $("ladder"), ladderPips: $("ladder-pips"), ladderText: $("ladder-text"),
   results: $("results"), resultsTitle: $("results-title"), resultsSub: $("results-sub"),
   resultsStats: $("results-stats"), resultsBest: $("results-best"), resultsLadder: $("results-ladder"),
@@ -219,7 +220,6 @@ function seek(beat) {
   keysDown.clear();
   marksReset();
   if (state.playing) reanchor();
-  speedReset();
   updateStats();
 }
 
@@ -402,7 +402,6 @@ function noteOn(midi, velocity = 0.7, fromScreen = false, at = performance.now()
     state.stats.hit++;
     markNote(match);
     showNoteName(match);
-    speedNote(match.start, performance.now());
     state.lastPlayed = Math.max(state.lastPlayed, match.start);
     state.pressed.set(midi, { ok: true, hand: match.hand });
     const next = nextUnhitUserEvent();
@@ -439,9 +438,17 @@ function noteOff(midi) {
 let midiAccess = null;
 let keyboardCount = 0;      // MIDI inputs connected right now
 
+// The keyboard button shows the connection: "Connect keyboard" until there is
+// one, then a green light (its name in the tooltip).
+function showMidi(state, label, title) {
+  ui.midi.dataset.state = state;
+  ui.midi.textContent = label;
+  ui.midi.title = title;
+}
+
 async function connectMidi() {
   if (!navigator.requestMIDIAccess) {
-    ui.midiStatus.textContent = "This browser has no Web MIDI. Try Chrome or Edge.";
+    showMidi("error", "No Web MIDI", "This browser has no Web MIDI, so it can't use a MIDI keyboard. Try Chrome or Edge.");
     return;
   }
   ui.midi.disabled = true;
@@ -456,16 +463,16 @@ async function connectMidi() {
       }
       keyboardCount = names.length;
       if (keyboardCount) ui.notice.hidden = true;
-      ui.midiStatus.textContent = names.length ? "MIDI: " + names.join(", ") : "No MIDI keyboard found.";
+      if (names.length) showMidi("on", "Keyboard", "MIDI: " + names.join(", "));
+      else showMidi("none", "No keyboard found", "No MIDI keyboard found. Plug one in and it connects by itself.");
     };
     access.onstatechange = attach;
     attach();
-    ui.midi.textContent = "MIDI connected";
   } catch (e) {
     midiAccess = null;
-    ui.midi.disabled = false;
-    ui.midiStatus.textContent = "MIDI access was refused.";
+    showMidi("error", "MIDI refused", "MIDI access was refused. Click to ask again.");
   }
+  ui.midi.disabled = false;
 }
 
 function onMidiMessage({ data, timeStamp }) {
@@ -1088,76 +1095,6 @@ function showGhost(midi, target) {
   pageEl.append(svg);
 }
 
-// ----------------------------------------------------------- speed meter ----
-// How fast you're playing: the beats your correct notes cover against the time
-// you took, as a least-squares line through your last few notes so one uneven
-// note doesn't swing it. Compared with the tempo setting, not with the music's
-// position, so it means the same with or without Wait for me / Follow me.
-const SPEED_NOTES = 12;       // note positions used: 3 beats of sixteenths
-const SPEED_MIN_NOTES = 4;    // fewer than this and no reading is shown
-const SPEED_PAUSE_MS = 2000;  // a gap longer than this (and 4x the expected
-                              // time) is a stop, not slow playing: start again
-const SPEED_ON_TEMPO = 0.05;  // within 5% counts as on tempo
-const SPEED_RANGE = 0.3;      // the meter's ends: 30% slow and 30% fast
-const speed = { points: [] };
-
-function speedReset() {
-  speed.points = [];
-  showSpeed(null);
-}
-
-function speedNote(beat, ms) {
-  const pts = speed.points;
-  const last = pts[pts.length - 1];
-  // Both hands (or a chord) at the same moment: keep the first.
-  if (last && beat <= last.beat + 1e-6) return;
-  if (last) {
-    const expected = (beat - last.beat) * 60000 / state.bpm;
-    if (ms - last.ms > Math.max(SPEED_PAUSE_MS, 4 * expected)) pts.length = 0;
-  }
-  pts.push({ beat, ms });
-  if (pts.length > SPEED_NOTES) pts.shift();
-  showSpeed(pts.length >= SPEED_MIN_NOTES ? fitBpm(pts) : null);
-}
-
-// Slope of beat against time, in beats per minute.
-function fitBpm(pts) {
-  const n = pts.length;
-  const mt = pts.reduce((a, p) => a + p.ms, 0) / n;
-  const mb = pts.reduce((a, p) => a + p.beat, 0) / n;
-  let num = 0, den = 0;
-  for (const p of pts) {
-    num += (p.ms - mt) * (p.beat - mb);
-    den += (p.ms - mt) ** 2;
-  }
-  return den > 0 ? (num / den) * 60000 : null;
-}
-
-// Shown when you're playing a hand and the "Speed meter" box is ticked.
-function updateSpeedVisibility() {
-  ui.speed.hidden = state.hands.size === 0 || !ui.speedOn.checked;
-}
-
-function showSpeed(bpm) {
-  updateSpeedVisibility();
-  if (bpm == null || !Number.isFinite(bpm) || bpm <= 0) {
-    ui.speedValue.textContent = "–";
-    ui.speedNeedle.hidden = true;
-    ui.speedVerdict.textContent = "";
-    ui.speed.dataset.verdict = "";
-    return;
-  }
-  const ratio = bpm / state.bpm - 1;
-  const pct = Math.round(Math.abs(ratio) * 100);
-  const verdict = Math.abs(ratio) <= SPEED_ON_TEMPO ? "on" : ratio > 0 ? "fast" : "slow";
-  ui.speedValue.textContent = String(Math.round(bpm));
-  ui.speedVerdict.textContent = verdict === "on" ? "on tempo" : `${pct}% ${verdict}`;
-  ui.speed.dataset.verdict = verdict;
-  const pos = Math.max(-1, Math.min(1, ratio / SPEED_RANGE));
-  ui.speedNeedle.style.left = `${50 + pos * 50}%`;
-  ui.speedNeedle.hidden = false;
-}
-
 // ------------------------------------------------- results and ladder ----
 // Rounded down, so 94.96% never shows as a passing 95.0%.
 const percent = (a) => `${(Math.floor(a * 1000) / 10).toFixed(1)}%`;
@@ -1311,8 +1248,13 @@ function updateLadder() {
     if (top != null && top >= t) dot.className = "on";
     return dot;
   }));
-  ui.ladderText.textContent = top == null ? `${HANDS_LABEL[key]}: no tempo passed yet`
-    : `${HANDS_LABEL[key]}: passed ♩ = ${top}${top >= range[1] ? " ✓" : ""}`;
+  // The dots say it at a glance; the words are for the tooltip and screen readers.
+  const passed = `${HANDS_LABEL[key]}: ${top == null ? "no tempo passed yet" : `passed ♩ = ${top}${top >= range[1] ? " ✓" : ""}`}`;
+  ui.ladderText.textContent = passed;
+  ui.ladder.title = `${passed}.\n\n`
+    + `The tempo ladder, from the book's first metronome mark to its second, ${range[0]} to ${range[1]}. `
+    + "To pass a tempo, play from measure 1 to the end with Wait for me off, without changing the tempo, "
+    + "at 95% accuracy or better (wrong notes count against it). Kept separately for each hand and both.";
 }
 
 // The exercise menu shows each one's top tempo, for the hands you're playing.
@@ -1331,8 +1273,8 @@ function updateMenuLabels() {
 function updateStats() {
   if (!state.hands.size) { ui.stats.textContent = ""; return; }
   const total = state.userEvents.filter((e) => !e.skipped).length;
-  ui.stats.textContent = `Notes ${state.stats.hit} / ${total} · Wrong ${state.stats.wrong}`
-    + (state.wait ? "" : ` · Missed ${state.stats.missed}`);
+  ui.stats.textContent = `${state.stats.hit}/${total} · ${state.stats.wrong} wrong`
+    + (state.wait ? "" : ` · ${state.stats.missed} missed`);
 }
 
 async function loadExercise(ex) {
@@ -1347,7 +1289,7 @@ async function loadExercise(ex) {
   state.score = score;
   state.events = score.events;
   inferFingers(score.events, score.played);   // for the evenness of each finger
-  ui.title.textContent = `${score.title}${score.composer ? " — " + score.composer : ""}`;
+  document.title = `${score.title} · Hanon practice player`;
   // This exercise's saved tempo and starting measure, else the score's own.
   state.exerciseId = ex.id;
   const saved = settings.exercises[ex.id] || {};
@@ -1513,8 +1455,7 @@ function showExerciseText(ex) {
 
   // The book's double metronome mark: start at the first, work up to the second.
   ui.tempoMarks.replaceChildren(...(ex.tempo || []).map((v) => new Option(String(v), String(v))));
-  ui.tempoBook.hidden = !ex.tempo;
-  ui.tempoBook.textContent = ex.tempo ? `(book: ${ex.tempo[0]} to ${ex.tempo[1]})` : "";
+  ui.tempo.title = ex.tempo ? `Tempo. The book's metronome mark: ♩ = ${ex.tempo[0]} to ${ex.tempo[1]}` : "Tempo";
 }
 
 // ------------------------------------------------------- falling notes ----
@@ -1531,13 +1472,14 @@ function updateRollVisibility() {
 // Practice settings survive a reload. Tempo and starting measure are kept for
 // each exercise, since each one is worked up from 60 to 108 on its own.
 const SETTINGS_KEY = "hanon.settings";
-const TOGGLES = ["wait", "follow", "metronome", "soundMine", "speedOn", "noteNames", "rollOn", "marksOn"];
+const TOGGLES = ["wait", "follow", "metronome", "soundMine", "noteNames", "rollOn", "marksOn"];
 
 function readSettings() {
   let saved = null;
   try { saved = JSON.parse(localStorage.getItem(SETTINGS_KEY)); } catch { /* unreadable: start fresh */ }
   if (!saved || typeof saved !== "object") saved = {};
   if (!saved.exercises || typeof saved.exercises !== "object") saved.exercises = {};
+  delete saved.speedOn;   // the speed meter's, which is gone
   return saved;
 }
 const settings = readSettings();
@@ -1608,16 +1550,21 @@ async function init() {
   };
   ui.from.onchange = restart;
   setUpBackup();
+  setUpOptions();
   ui.midi.onclick = connectMidi;
+  // Allowed MIDI on an earlier visit: connect now instead of waiting for a click.
+  navigator.permissions?.query({ name: "midi" })
+    .then((perm) => { if (perm.state === "granted") connectMidi(); })
+    .catch(() => { /* this browser can't say: wait for the click */ });
   // Save after each control's own handler has run.
-  ui.speedOn.addEventListener("change", updateSpeedVisibility);
   ui.rollOn.addEventListener("change", updateRollVisibility);
   ui.marksOn.addEventListener("change", updateMarksVisibility);
-  for (const el of [ui.exercise, ui.mode, ui.wait, ui.follow, ui.metronome, ui.soundMine, ui.speedOn, ui.noteNames, ui.rollOn, ui.marksOn, ui.tempo, ui.from]) {
+  for (const el of [ui.exercise, ui.mode, ui.wait, ui.follow, ui.metronome, ui.soundMine, ui.noteNames, ui.rollOn, ui.marksOn, ui.tempo, ui.from]) {
     el.addEventListener("change", saveSettings);
   }
 
   document.addEventListener("keydown", (e) => {
+    if (e.key === "Escape" && !ui.optionsPanel.hidden) { closeOptions(); return; }
     if (e.key === "Escape" && !ui.backupPanel.hidden) { closeBackup(); return; }
     if (e.key === "Escape" && !ui.results.hidden) { hideResults(); return; }
     if (e.code === "Space" && !["INPUT", "SELECT", "BUTTON"].includes(e.target.tagName)) {
@@ -1679,14 +1626,19 @@ function updateBackupStatus() {
   else if (!last) text = `Not backed up yet: ${plural(runs, "run")} in ${plural(exercises, "exercise")}.`;
   else text = `Last backup saved ${ago(last)}. ${newer ? `${plural(newer, "run")} since then.` : "Nothing new since."}`;
   ui.backupStatus.textContent = text;
+  ui.optionsBackupStatus.textContent = text;
   const due = newer >= BACKUP_NUDGE_RUNS;
   ui.backup.classList.toggle("due", due);
+  ui.options.classList.toggle("due", due);
+  ui.options.title = due ? `Options. ${plural(newer, "run")} not backed up` : "Options";
   ui.backup.title = due ? `${plural(newer, "run")} not backed up. Save your progress to a file, or restore it from one`
     : "Save your progress to a file, or restore it from one";
 }
 
 function openBackup() {
+  closeOptions(false);
   hideResults();
+  placeUnderHeader(ui.backupPanel);
   ui.backupRestore.hidden = true;
   ui.backupResult.textContent = "";
   updateBackupStatus();
@@ -1696,7 +1648,39 @@ function openBackup() {
 
 function closeBackup() {
   ui.backupPanel.hidden = true;
-  ui.backup.focus();
+  ui.options.focus();
+}
+
+// ---- Options: what's shown, sound, and backup, in a panel under the gear ----
+
+// Panels drop from just under the header, which is taller when its row wraps.
+function placeUnderHeader(panel) {
+  panel.style.top = `${document.querySelector("header").getBoundingClientRect().bottom + 6}px`;
+}
+
+function openOptions() {
+  ui.backupPanel.hidden = true;
+  updateBackupStatus();
+  placeUnderHeader(ui.optionsPanel);
+  ui.optionsPanel.hidden = false;
+  ui.options.setAttribute("aria-expanded", "true");
+  ui.optionsPanel.querySelector("input").focus();
+}
+
+function closeOptions(focus = true) {
+  if (ui.optionsPanel.hidden) return;
+  ui.optionsPanel.hidden = true;
+  ui.options.setAttribute("aria-expanded", "false");
+  if (focus) ui.options.focus();
+}
+
+function setUpOptions() {
+  ui.options.onclick = () => (ui.optionsPanel.hidden ? openOptions() : closeOptions());
+  ui.optionsClose.onclick = () => closeOptions();
+  // A click anywhere else closes it, as a menu would.
+  document.addEventListener("pointerdown", (e) => {
+    if (!ui.optionsPanel.hidden && !ui.optionsPanel.contains(e.target) && !ui.options.contains(e.target)) closeOptions(false);
+  });
 }
 
 function backupMessage(text, kind) {

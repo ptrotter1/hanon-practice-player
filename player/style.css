@@ -36,8 +36,13 @@ header {
   gap: 8px 16px;
   padding: 3px 0;
 }
-
-#title { font-size: 15px; }
+/* A group of controls stays together; on a narrow window the row wraps
+   between groups, not inside one. */
+.group { display: flex; align-items: center; gap: 8px; white-space: nowrap; }
+.group > label { gap: 5px; font-size: 13.5px; }
+header select { padding: 4px 6px; }
+#stats { font-size: 13.5px; }
+.group.end { margin-left: auto; }
 
 label { display: inline-flex; align-items: center; gap: 6px; color: var(--muted); }
 label:has(input:disabled) { opacity: 0.65; }   /* dimmed but readable (4.9:1) */
@@ -51,16 +56,34 @@ select, input[type="number"], button {
   padding: 4px 10px;
 }
 
-input[type="number"] { width: 4.5em; padding: 4px 6px; }
+input[type="number"] { width: 3.6em; padding: 4px 6px; }
 button { cursor: pointer; }
 button:hover { background: #343943; }
 button.primary { background: var(--accent); border-color: var(--accent); color: #1a1a1a; font-weight: 600; min-width: 5em; }
 button.primary:hover { filter: brightness(1.08); }
+button.icon { min-width: 2.2em; padding: 4px 8px; font-size: 16px; line-height: 1.25; }
+#options { font-size: 19px; line-height: 1; padding: 4px 7px 5px; }
+.visually-hidden { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 
-.tempo input { width: 140px; accent-color: var(--accent); }
+/* The keyboard button, with a light: grey ring before connecting, green
+   with a keyboard, amber with none found, red when MIDI can't be had. */
+#midi { display: inline-flex; align-items: center; gap: 7px; }
+#midi::before {
+  content: "";
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+  border: 2px solid #8a909c;
+}
+#midi[data-state="on"]::before { background: #43b047; border-color: #43b047; box-shadow: 0 0 6px #43b047; }
+#midi[data-state="none"]::before { border-color: var(--accent); }
+#midi[data-state="error"]::before { border-color: #e5484d; }
+
+.tempo input { width: 110px; accent-color: var(--accent); }
 #tempo-value { color: var(--text); min-width: 2.2em; font-variant-numeric: tabular-nums; }
 #message { color: var(--accent); }
-#midi-status, #stats { color: var(--muted); font-variant-numeric: tabular-nums; }
+#message:empty { display: none; }
+#stats { color: var(--muted); font-variant-numeric: tabular-nums; }
 
 #score-wrap {
   flex: 0 1 34vh;   /* the splitter sets the height in pixels once dragged */
@@ -109,7 +132,6 @@ button.primary:hover { filter: brightness(1.08); }
 body.no-roll #roll, body.no-roll #splitter { display: none; }
 body.no-roll #score-wrap { flex: 1 1 auto; }
 
-#tempo-book { color: var(--muted); font-size: 13px; }
 
 /* "No MIDI keyboard" warning, shown the first time Play is pressed without one. */
 #notice {
@@ -125,62 +147,6 @@ body.no-roll #score-wrap { flex: 1 1 auto; }
   color: var(--text);
 }
 #notice[hidden] { display: none; }
-
-/* Speed meter: your tempo against the tempo setting, floating over the
-   score's top-right corner. The middle line is the setting, the green band is
-   "on tempo" (within 5%), the ends are 30% off. Translucent so the notes
-   underneath stay readable, and it lets clicks through to the score. */
-#score-overlay {
-  position: sticky;          /* stays at the top of the pane while the score scrolls */
-  top: 0;
-  height: 0;                 /* takes no space: the score starts where it did */
-  z-index: 5;
-  pointer-events: none;
-}
-#speed {
-  position: absolute;
-  top: 10px;
-  right: 16px;
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  padding: 7px 14px;
-  border-radius: 999px;
-  background: rgba(255, 255, 255, 0.5);
-  border: 1px solid rgba(31, 34, 39, 0.18);
-  box-shadow: 0 2px 10px rgba(0, 0, 0, 0.12);
-  color: #2b2f36;
-  font-size: 16px;
-  /* a white outline keeps the text readable where it crosses a note */
-  text-shadow: 0 0 2px #fff, 0 0 3px #fff, 0 0 4px #fff;
-  white-space: nowrap;
-}
-#speed[hidden] { display: none; }
-#speed-value { color: #121417; min-width: 2.2em; text-align: right; font-variant-numeric: tabular-nums; font-weight: 700; font-size: 20px; }
-#speed-track {
-  position: relative;
-  width: 170px;
-  height: 14px;
-  border-radius: 7px;
-  background: linear-gradient(to right, rgba(61, 139, 217, 0.85) 0%, rgba(220, 222, 226, 0.7) 40%, rgba(220, 222, 226, 0.7) 60%, rgba(245, 166, 35, 0.9) 100%);
-  border: 1px solid rgba(31, 34, 39, 0.3);
-}
-#speed-zone {                /* within 5% either way: 5/30 of each half */
-  position: absolute; top: 0; bottom: 0;
-  left: calc(50% - 50% * 5 / 30); right: calc(50% - 50% * 5 / 30);
-  background: rgba(67, 176, 71, 0.75);
-}
-#speed-mid { position: absolute; top: -4px; bottom: -4px; left: 50%; width: 2px; margin-left: -1px; background: #2b2f36; }
-#speed-needle {
-  position: absolute; top: -5px; bottom: -5px; width: 5px; margin-left: -2.5px;
-  border-radius: 3px; background: #121417; box-shadow: 0 0 0 1.5px #fff;
-  transition: left 0.15s ease-out;
-}
-#speed-needle[hidden] { display: none; }
-#speed-verdict { min-width: 6.5em; font-weight: 600; font-variant-numeric: tabular-nums; }
-#speed[data-verdict="on"] #speed-verdict { color: #1b6e27; }
-#speed[data-verdict="fast"] #speed-verdict { color: #9a4f00; }
-#speed[data-verdict="slow"] #speed-verdict { color: #1f5ea8; }
 
 /* A note the book prints in the margin beside a bar, set by placeMarginNotes(). */
 .margin-note {
@@ -253,10 +219,10 @@ body.no-roll #score-wrap { flex: 1 1 auto; }
 #score-editorial p { margin: 2px 0; }
 
 /* The tempo ladder beside the tempo slider: one dot per step from 60 to 108. */
-#ladder { display: inline-flex; align-items: center; gap: 8px; color: var(--muted); font-variant-numeric: tabular-nums; }
+#ladder { display: inline-flex; align-items: center; gap: 6px; color: var(--muted); font-variant-numeric: tabular-nums; }
 #ladder[hidden] { display: none; }
-#ladder-pips { display: inline-flex; gap: 3px; }
-#ladder-pips span { width: 7px; height: 7px; border-radius: 50%; background: #3a3f48; }
+#ladder-pips { display: inline-flex; gap: 2px; }
+#ladder-pips span { width: 5px; height: 5px; border-radius: 50%; background: #3a3f48; }
 #ladder-pips span.on { background: var(--accent); }
 
 /* The results card at the end of a run, over the falling notes. */
@@ -339,10 +305,11 @@ body.no-roll #score-wrap { flex: 1 1 auto; }
 #results { max-height: calc(100vh - 48px); overflow-y: auto; }
 #results-evenness[hidden] { display: none; }
 
-/* Backup and restore: a panel under the header's Backup button. The button
-   gets a dot when many runs haven't been backed up. */
-#backup { margin-left: auto; position: relative; }
-#backup.due::after {
+/* Options and Backup and restore: panels under the header's gear, placed
+   just below the header by placeUnderHeader(). The gear and the Backup
+   button get a dot when many runs haven't been backed up. */
+#options, #backup { position: relative; }
+#options.due::after, #backup.due::after {
   content: "";
   position: absolute;
   top: -3px;
@@ -352,7 +319,7 @@ body.no-roll #score-wrap { flex: 1 1 auto; }
   border-radius: 50%;
   background: var(--accent);
 }
-#backup-panel {
+#options-panel, #backup-panel {
   position: fixed;
   top: 56px;
   right: 16px;
@@ -366,7 +333,15 @@ body.no-roll #score-wrap { flex: 1 1 auto; }
   border-radius: 10px;
   box-shadow: 0 8px 30px rgba(0, 0, 0, 0.5);
 }
-#backup-panel[hidden], #backup-restore[hidden] { display: none; }
+#options-panel[hidden], #backup-panel[hidden], #backup-restore[hidden] { display: none; }
+#options-panel { width: min(400px, calc(100vw - 32px)); }
+#options-panel h2 { margin: 0 0 4px; font-size: 18px; }
+#options-panel h3 { margin: 14px 0 4px; font-size: 12px; font-weight: 600; letter-spacing: 0.06em; text-transform: uppercase; color: #8a909c; }
+#options-panel label.option { display: flex; align-items: flex-start; gap: 10px; margin: 8px 0; cursor: pointer; }
+#options-panel label.option input { margin: 3px 0 0; flex: none; }
+#options-panel label.option strong { display: block; color: var(--text); font-weight: 600; }
+#options-panel p { margin: 4px 0; color: var(--text); }
+#options-panel .buttons { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 10px; }
 #backup-panel h2 { margin: 0 0 8px; font-size: 18px; }
 #backup-panel p { margin: 8px 0; color: var(--muted); }
 #backup-status { color: var(--text) !important; }

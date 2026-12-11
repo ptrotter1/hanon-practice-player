@@ -8,47 +8,46 @@
   <!-- ?v= makes browsers fetch the new files after a change instead of a cached
        copy that no longer matches this page. Bump it, here and in app.js's
        import, whenever anything in player/ changes. -->
-  <link rel="stylesheet" href="player/style.css?v=14">
+  <link rel="stylesheet" href="player/style.css?v=16">
   <script src="https://cdn.jsdelivr.net/npm/opensheetmusicdisplay@3.0.0/build/opensheetmusicdisplay.min.js"
           integrity="sha384-BvGELjnvuscwJK84Xwt8yzm5PQJJNINcqI9zCpdZAnNrd8L9OAJISKpw3Vtw5nf6"
           crossorigin="anonymous"></script>
 </head>
 <body>
   <header>
+    <!-- One row, in groups that wrap whole on a narrow window: the exercise,
+         the tempo, how you play, then the keyboard and the options. -->
     <div class="row">
-      <strong id="title">Hanon</strong>
-      <label>Exercise <select id="exercise"></select></label>
-      <button id="play" class="primary">Play</button>
-      <button id="restart">Restart</button>
-      <label>From measure <input id="from-measure" type="number" min="1" value="1"></label>
+      <div class="group">
+        <select id="exercise" aria-label="Exercise"></select>
+        <button id="play" class="primary">Play</button>
+        <button id="restart" class="icon" title="Start again from the starting measure" aria-label="Restart">↺</button>
+        <label title="The measure to start from">From <input id="from-measure" type="number" min="1" value="1"></label>
+      </div>
+      <div class="group">
+        <label class="tempo" title="Tempo: quarter notes a minute">♩ <input id="tempo" type="range" min="30" max="140" value="60" list="tempo-marks" aria-label="Tempo"> <span id="tempo-value">60</span></label>
+        <span id="ladder" hidden><span id="ladder-pips" aria-hidden="true"></span><span id="ladder-text" class="visually-hidden"></span></span>
+        <datalist id="tempo-marks"></datalist>
+      </div>
+      <div class="group">
+        <label>I play
+          <select id="mode">
+            <option value="watch">listen only</option>
+            <option value="R">right hand</option>
+            <option value="L">left hand</option>
+            <option value="both">both hands</option>
+          </select>
+        </label>
+        <label title="Stop and wait until you play the right notes"><input id="wait" type="checkbox" checked> Wait for me</label>
+        <label title="Play ahead of the tempo and the music jumps forward to keep up with you (needs Wait for me)"><input id="follow" type="checkbox"> Follow me</label>
+        <label><input id="metronome" type="checkbox"> Metronome</label>
+      </div>
       <span id="message"></span>
-      <button id="backup" title="Save your progress to a file, or restore it from one">Backup</button>
-    </div>
-    <div class="row">
-      <label>I play
-        <select id="mode">
-          <option value="watch">nothing (listen)</option>
-          <option value="R">right hand</option>
-          <option value="L">left hand</option>
-          <option value="both">both hands</option>
-        </select>
-      </label>
-      <label title="Stop and wait until you play the right notes"><input id="wait" type="checkbox" checked> Wait for me</label>
-      <label title="Play ahead of the tempo and the music jumps forward to keep up with you (needs Wait for me)"><input id="follow" type="checkbox"> Follow me</label>
-      <label class="tempo">♩ = <input id="tempo" type="range" min="30" max="140" value="60" list="tempo-marks"> <span id="tempo-value">60</span>
-        <span id="tempo-book" hidden></span></label>
-      <span id="ladder" hidden title="The tempo ladder, from the book's first metronome mark to its second. To pass a tempo, play from measure 1 to the end with Wait for me off, without changing the tempo, at 95% accuracy or better (wrong notes count against it). Kept separately for each hand and both.">
-        <span id="ladder-pips" aria-hidden="true"></span> <span id="ladder-text"></span></span>
-      <datalist id="tempo-marks"></datalist>
-      <label><input id="metronome" type="checkbox"> Metronome</label>
-      <label title="Show how fast you're playing compared with the tempo setting"><input id="speed-on" type="checkbox" checked> Speed meter</label>
-      <label title="Show the falling notes and the on-screen keyboard below the score"><input id="roll-on" type="checkbox" checked> Falling notes</label>
-      <label title="Mark the notes you play on the score: green when right, orange when found after a wrong key, red when missed. A wrong key shows for a moment as a red × at the pitch you played. The marks stay until you start again."><input id="marks-on" type="checkbox" checked> Mark my notes</label>
-      <label title="After you play a note on a beat correctly, show its name beside the staff for a moment"><input id="note-names" type="checkbox"> Note names</label>
-      <label title="Turn on if your keyboard makes no sound of its own"><input id="sound-mine" type="checkbox"> Sound for my keyboard</label>
-      <button id="midi">Connect MIDI keyboard</button>
-      <span id="midi-status"></span>
-      <span id="stats"></span>
+      <div class="group end">
+        <span id="stats" title="Notes played right, of the notes in this run; wrong keys; notes missed"></span>
+        <button id="midi" class="status" data-state="off" title="Connect a MIDI keyboard">Connect keyboard</button>
+        <button id="options" class="icon" title="Options" aria-label="Options" aria-expanded="false" aria-controls="options-panel">⚙</button>
+      </div>
     </div>
     <div id="notice" role="alert" hidden>
       <span>No MIDI keyboard is connected. Connect one to play along<span id="notice-keys">, or click the on-screen keys</span>.</span>
@@ -57,14 +56,6 @@
     </div>
   </header>
   <div id="score-wrap">
-    <!-- Floats over the score's top-right corner and stays there as it scrolls. -->
-    <div id="score-overlay">
-      <div id="speed" hidden title="How fast you're playing, from your last few correct notes, compared with the tempo setting">
-        You ♩ = <span id="speed-value">–</span>
-        <span id="speed-track" aria-hidden="true"><span id="speed-zone"></span><span id="speed-mid"></span><span id="speed-needle" hidden></span></span>
-        <span id="speed-verdict"></span>
-      </div>
-    </div>
     <!-- The book's words for the exercise, printed above the music as in the book. -->
     <div id="score-text" hidden></div>
     <div id="score"></div>
@@ -92,6 +83,26 @@
       <span id="results-hint" class="hint"></span>
     </div>
   </section>
+  <!-- Choices you set once and leave: what's shown, sound, and backup. -->
+  <section id="options-panel" aria-labelledby="options-title" hidden>
+    <h2 id="options-title">Options</h2>
+    <h3>Show</h3>
+    <label class="option"><input id="roll-on" type="checkbox" checked>
+      <span><strong>Falling notes</strong> The falling notes and on-screen keyboard below the score.</span></label>
+    <label class="option"><input id="marks-on" type="checkbox" checked>
+      <span><strong>Mark my notes</strong> Colour the notes you play on the score: green when right, orange when found after a wrong key, red when missed. A wrong key shows for a moment as a red × at the pitch you played. The marks stay until you start again.</span></label>
+    <label class="option"><input id="note-names" type="checkbox">
+      <span><strong>Note names</strong> When you play a note on a beat correctly, show its name beside the staff for a moment.</span></label>
+    <h3>Sound</h3>
+    <label class="option"><input id="sound-mine" type="checkbox">
+      <span><strong>Sound for my keyboard</strong> Turn on if your keyboard makes no sound of its own.</span></label>
+    <h3>Progress</h3>
+    <p id="options-backup-status"></p>
+    <div class="buttons">
+      <button id="backup">Backup and restore…</button>
+      <button id="options-close">Close</button>
+    </div>
+  </section>
   <!-- Backup and restore of your progress, which lives only in this browser. -->
   <section id="backup-panel" aria-labelledby="backup-title" hidden>
     <h2 id="backup-title">Backup and restore</h2>
@@ -112,6 +123,6 @@
     </div>
     <p id="backup-result" aria-live="polite"></p>
   </section>
-  <script type="module" src="player/app.js?v=14"></script>
+  <script type="module" src="player/app.js?v=16"></script>
 </body>
 </html>
