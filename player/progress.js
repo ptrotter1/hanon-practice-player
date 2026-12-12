@@ -68,6 +68,10 @@ export function topTempo(p, exId, hands) {
   return handsEntry(p, exId, hands, false)?.top ?? null;
 }
 
+export function runCount(p, exId, hands) {
+  return handsEntry(p, exId, hands, false)?.runs.length ?? 0;
+}
+
 export function bestAt(p, exId, hands, bpm, wait) {
   return handsEntry(p, exId, hands, false)?.bests[`${bpm}:${wait ? "wait" : "time"}`] ?? null;
 }

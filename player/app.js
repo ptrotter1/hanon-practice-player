@@ -1,10 +1,10 @@
 // Hanon practice player: score (OpenSheetMusicDisplay) on top, falling notes
 // with finger numbers, an on-screen keyboard, MIDI keyboard input, and a
 // "wait for me" practice mode.
-import { parseMusicXML } from "./musicxml.js?v=17";   // ?v=: see index.html
+import { parseMusicXML } from "./musicxml.js?v=18";   // ?v=: see index.html
 import { loadProgress, recordRun, topTempo, accuracy, failReason, nextTempo, rungs,
-  backupFile, lastBackup, countRuns, readBackup, mergeProgress } from "./progress.js?v=17";
-import { inferFingers, analyse } from "./evenness.js?v=17";
+  backupFile, lastBackup, countRuns, readBackup, mergeProgress, runCount } from "./progress.js?v=18";
+import { inferFingers, analyse } from "./evenness.js?v=18";
 
 // The exercise list and the book's text for each part and exercise.
 const CATALOGUE_FILE = "scores/exercises.json";
@@ -32,6 +32,7 @@ const ui = {
   soundMine: $("sound-mine"), from: $("from-measure"), midi: $("midi"),
   stats: $("stats"), score: $("score"), scoreWrap: $("score-wrap"), canvas: $("roll"),
   message: $("message"), splitter: $("splitter"),
+  mapPanel: $("map-panel"), mapParts: $("map-parts"),
   options: $("options"), optionsPanel: $("options-panel"), optionsClose: $("options-close"),
   optionsBackupStatus: $("options-backup-status"),
   tempoMarks: $("tempo-marks"),
@@ -237,7 +238,6 @@ function setHands() {
   updateFollowControl();
   seek(startBeat());
   updateLadder();
-  updateMenuLabels();
 }
 
 // Schedule the computer's notes and the metronome a little ahead of time.
@@ -319,7 +319,7 @@ function finish() {
   const outcome = recordRun(progress, state.exerciseId, handsKey(), result);
   showResults(result, outcome);
   updateLadder();
-  updateMenuLabels();
+  updateMap();
   updateBackupStatus();
 }
 
@@ -1402,16 +1402,121 @@ function updateLadder() {
     + "at 95% accuracy or better (wrong notes count against it). Kept separately for each hand and both.";
 }
 
-// The exercise menu shows each one's top tempo, for the hands you're playing.
-function updateMenuLabels() {
-  const key = handsKey();
-  for (const opt of ui.exercise.querySelectorAll("option")) {
-    const ex = EXERCISES.find((e) => e.id === opt.value);
-    if (!ex) continue;
-    const top = topTempo(progress, ex.id, key);
-    const done = top != null && ex.tempo && top >= ex.tempo[1];
-    opt.textContent = top == null ? ex.label : `${ex.label} · ♩ ${top}${done ? " ✓" : ""}`;
+// ------------------------------------------------- the exercise map ----
+// The exercise menu is a map of the book: each exercise's cell fills with
+// amber as its top tempo passed hands together climbs the ladder, solid with
+// a ✓ at the book's top tempo. Exercises played without passing a tempo yet
+// get an amber outline.
+let chosen = null;          // the exercise picked, which may still be loading
+
+function chooseExercise(ex) {
+  chosen = ex;
+  ui.exercise.textContent = ex.label;
+  history.replaceState(null, "", "?ex=" + ex.id);
+  saveSettings();           // saves the old exercise's tempo before the switch
+  loadExercise(ex);
+}
+
+function mapCell(ex) {
+  const top = topTempo(progress, ex.id, "both");
+  const tried = top == null && runCount(progress, ex.id, "both") > 0;
+  const range = ex.tempo;
+  const done = top != null && range && top >= range[1];
+  const cell = document.createElement("button");
+  cell.className = "map-cell" + (done ? " done" : tried ? " tried" : "");
+  if (ex === chosen) { cell.classList.add("current"); cell.setAttribute("aria-current", "true"); }
+  if (top != null && range) {
+    const steps = rungs(range);
+    const reached = Math.max(0.5, steps.filter((t) => t <= top).length);
+    const fill = document.createElement("span");
+    fill.className = "fill";
+    fill.style.height = `${Math.min(1, reached / steps.length) * 100}%`;
+    cell.append(fill);
   }
+  const num = document.createElement("b");
+  num.textContent = ex.number;
+  const sub = document.createElement("i");
+  sub.textContent = top == null ? (tried ? "tried" : "—") : done ? `${top} ✓` : `♩ ${top}`;
+  cell.append(num, sub);
+  cell.title = `No. ${ex.number}: ` + (top != null
+    ? `passed ♩ = ${top} hands together${range ? ` (the book's range is ${range[0]} to ${range[1]})` : ""}`
+    : tried ? "played hands together, no tempo passed yet" : "not played hands together yet");
+  cell.onclick = () => {
+    closeMap();
+    if (ex !== chosen) chooseExercise(ex);
+  };
+  return cell;
+}
+
+function updateMap() {
+  if (ui.mapPanel.hidden) return;
+  const parts = [];
+  for (const ex of EXERCISES) {
+    if (parts.at(-1)?.part !== ex.part) parts.push({ part: ex.part, exercises: [] });
+    parts.at(-1).exercises.push(ex);
+  }
+  ui.mapParts.replaceChildren(...parts.flatMap(({ part, exercises }) => {
+    const h = document.createElement("h3");
+    h.textContent = part.title;
+    const grid = document.createElement("div");
+    grid.className = "map-grid";
+    grid.append(...exercises.map(mapCell));
+    return [h, grid];
+  }));
+}
+
+function openMap() {
+  closeOptions(false);
+  ui.backupPanel.hidden = true;
+  ui.mapPanel.hidden = false;
+  updateMap();
+  placeUnderHeader(ui.mapPanel);
+  const left = ui.exercise.getBoundingClientRect().left;
+  ui.mapPanel.style.left = `${Math.max(12, Math.min(left, innerWidth - ui.mapPanel.offsetWidth - 12))}px`;
+  ui.exercise.setAttribute("aria-expanded", "true");
+  (ui.mapParts.querySelector(".current") || ui.mapParts.querySelector("button"))?.focus();
+}
+
+function closeMap(focus = true) {
+  if (ui.mapPanel.hidden) return;
+  ui.mapPanel.hidden = true;
+  ui.exercise.setAttribute("aria-expanded", "false");
+  if (focus) ui.exercise.focus();
+}
+
+// The arrow keys move between cells as they're laid out on screen.
+function mapKey(e) {
+  const cells = [...ui.mapParts.querySelectorAll(".map-cell")];
+  const i = cells.indexOf(document.activeElement);
+  if (i < 0) return;
+  let next = null;
+  if (e.key === "ArrowLeft") next = cells[i - 1];
+  else if (e.key === "ArrowRight") next = cells[i + 1];
+  else if (e.key === "Home") next = cells[0];
+  else if (e.key === "End") next = cells.at(-1);
+  else if (e.key === "ArrowUp" || e.key === "ArrowDown") {
+    const at = cells[i].getBoundingClientRect();
+    const down = e.key === "ArrowDown";
+    let best = Infinity;
+    for (const c of cells) {
+      const r = c.getBoundingClientRect();
+      const dy = down ? r.top - at.bottom : at.top - r.bottom;
+      if (dy < -1) continue;
+      const cost = dy * 1000 + Math.abs(r.left - at.left);
+      if (cost < best) { best = cost; next = c; }
+    }
+  } else return;
+  e.preventDefault();
+  next?.focus();
+}
+
+function setUpMap() {
+  ui.exercise.onclick = () => (ui.mapPanel.hidden ? openMap() : closeMap());
+  ui.mapPanel.addEventListener("keydown", mapKey);
+  document.addEventListener("pointerdown", (e) => {
+    if (!ui.mapPanel.hidden && !ui.mapPanel.contains(e.target) && !ui.exercise.contains(e.target)) closeMap(false);
+  });
+  window.addEventListener("resize", () => closeMap(false));
 }
 
 // ---------------------------------------------------------------- setup ----
@@ -1530,14 +1635,7 @@ async function loadCatalogue() {
   if (!res.ok) throw new Error(`${CATALOGUE_FILE}: ${res.status} ${res.statusText}`);
   const catalogue = await res.json();
   for (const part of catalogue.parts) {
-    const group = document.createElement("optgroup");
-    group.label = part.title;
-    for (const ex of part.exercises) {
-      const entry = { ...ex, label: `No. ${ex.number}`, part };
-      EXERCISES.push(entry);
-      group.append(new Option(entry.label, entry.id));
-    }
-    ui.exercise.append(group);
+    for (const ex of part.exercises) EXERCISES.push({ ...ex, label: `No. ${ex.number}`, part });
   }
 }
 
@@ -1633,7 +1731,7 @@ const settings = readSettings();
 function saveSettings() {
   settings.mode = ui.mode.value;
   for (const k of TOGGLES) settings[k] = ui[k].checked;
-  settings.exercise = ui.exercise.value;
+  if (chosen) settings.exercise = chosen.id;
   // state.exerciseId is the exercise on screen: when switching, this saves
   // the old one's tempo before the new one loads.
   if (state.exerciseId) {
@@ -1661,12 +1759,9 @@ async function init() {
   restoreSettings();
   const wanted = new URLSearchParams(location.search).get("ex") || settings.exercise;
   const ex = EXERCISES.find((e) => e.id === wanted) || EXERCISES[0];
-  ui.exercise.value = ex.id;
-  ui.exercise.onchange = () => {
-    const next = EXERCISES.find((e) => e.id === ui.exercise.value);
-    history.replaceState(null, "", "?ex=" + next.id);
-    loadExercise(next);
-  };
+  chosen = ex;
+  ui.exercise.textContent = ex.label;
+  setUpMap();
 
   ui.play.onclick = togglePlay;
   ui.noticeConnect.onclick = connectMidi;
@@ -1706,11 +1801,12 @@ async function init() {
   ui.rollOn.addEventListener("change", updateRollVisibility);
   ui.marksOn.addEventListener("change", updateMarksVisibility);
   ui.paperOn.addEventListener("change", () => { if (osmd && state.score) { renderScore(); ui.scoreWrap.scrollTop = 0; } });
-  for (const el of [ui.exercise, ui.mode, ui.wait, ui.follow, ui.metronome, ui.soundMine, ui.noteNames, ui.rollOn, ui.marksOn, ui.paperOn, ui.tempo, ui.from]) {
+  for (const el of [ui.mode, ui.wait, ui.follow, ui.metronome, ui.soundMine, ui.noteNames, ui.rollOn, ui.marksOn, ui.paperOn, ui.tempo, ui.from]) {
     el.addEventListener("change", saveSettings);
   }
 
   document.addEventListener("keydown", (e) => {
+    if (e.key === "Escape" && !ui.mapPanel.hidden) { closeMap(); return; }
     if (e.key === "Escape" && !ui.optionsPanel.hidden) { closeOptions(); return; }
     if (e.key === "Escape" && !ui.backupPanel.hidden) { closeBackup(); return; }
     if (e.key === "Escape" && !ui.results.hidden) { hideResults(); return; }
@@ -1784,6 +1880,7 @@ function updateBackupStatus() {
 
 function openBackup() {
   closeOptions(false);
+  closeMap(false);
   hideResults();
   placeUnderHeader(ui.backupPanel);
   ui.backupRestore.hidden = true;
@@ -1806,6 +1903,7 @@ function placeUnderHeader(panel) {
 }
 
 function openOptions() {
+  closeMap(false);
   ui.backupPanel.hidden = true;
   updateBackupStatus();
   placeUnderHeader(ui.optionsPanel);
@@ -1878,7 +1976,7 @@ function setUpBackup() {
     pending = null;
     ui.backupRestore.hidden = true;
     updateLadder();
-    updateMenuLabels();
+    updateMap();
     updateBackupStatus();
     backupMessage(added ? `Restored: ${plural(added, "run")} added.`
       : "Restored. Its runs were all here already; any better bests in it are kept.", "ok");

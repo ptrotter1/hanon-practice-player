@@ -8,7 +8,7 @@
   <!-- ?v= makes browsers fetch the new files after a change instead of a cached
        copy that no longer matches this page. Bump it, here and in app.js's
        import, whenever anything in player/ changes. -->
-  <link rel="stylesheet" href="player/style.css?v=17">
+  <link rel="stylesheet" href="player/style.css?v=18">
   <script src="https://cdn.jsdelivr.net/npm/opensheetmusicdisplay@3.0.0/build/opensheetmusicdisplay.min.js"
           integrity="sha384-BvGELjnvuscwJK84Xwt8yzm5PQJJNINcqI9zCpdZAnNrd8L9OAJISKpw3Vtw5nf6"
           crossorigin="anonymous"></script>
@@ -19,7 +19,9 @@
          the tempo, how you play, then the keyboard and the options. -->
     <div class="row">
       <div class="group">
-        <select id="exercise" aria-label="Exercise"></select>
+        <!-- The exercise menu is the map of your progress through the book. -->
+        <button id="exercise" class="picker" aria-haspopup="dialog" aria-expanded="false"
+                aria-controls="map-panel" title="Choose an exercise">No. 1</button>
         <button id="play" class="primary">Play</button>
         <button id="restart" class="icon" title="Start again from the starting measure" aria-label="Restart">↺</button>
         <label title="The measure to start from">From <input id="from-measure" type="number" min="1" value="1"></label>
@@ -68,6 +70,15 @@
   <div id="splitter" role="separator" aria-orientation="horizontal" aria-label="Resize the score"
        tabindex="0" title="Drag to resize the score (double-click to reset)"></div>
   <canvas id="roll"></canvas>
+  <!-- The exercise menu: every exercise, shaded by the top tempo passed
+       hands together. -->
+  <section id="map-panel" role="dialog" aria-labelledby="map-title" hidden>
+    <h2 id="map-title">Your progress</h2>
+    <p class="sub">Top tempo passed hands together. Click an exercise to open it.</p>
+    <div id="map-parts"></div>
+    <p class="legend"><span><span class="swatch tried"></span> played, no tempo passed yet</span>
+      <span><span class="swatch ramp"></span> ♩ the book's first tempo → its top ✓</span></p>
+  </section>
   <!-- At the end of a run: how it went, your best, and the tempo ladder. -->
   <section id="results" aria-live="polite" aria-labelledby="results-title" hidden>
     <h2 id="results-title"></h2>
@@ -125,6 +136,6 @@
     </div>
     <p id="backup-result" aria-live="polite"></p>
   </section>
-  <script type="module" src="player/app.js?v=17"></script>
+  <script type="module" src="player/app.js?v=18"></script>
 </body>
 </html>
